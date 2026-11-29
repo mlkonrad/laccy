@@ -386,7 +386,7 @@ Differences from GNOME:
   has no **Open Laccy** shortcut to set and no **Top Bar** settings. Popup
   placement comes from window rules, as above, so there's no **Position** setting.
 - Wayland doesn't say which app made a copy, so there are no app icons and no
-  **ignored apps**, and Preferences leaves both out. Ignored patterns still work.
+  **ignored apps** (nor **Ignore All Apps Except Listed**), and Preferences leaves them out. Ignored patterns still work.
 - When the app that copied something quits, the clipboard empties (GNOME
   keeps the text). The copy is still in Laccy's history.
 - Pasting waits a fixed 150 ms for focus to return to your window.
@@ -497,7 +497,7 @@ History:
 History, Privacy:
 
 - **Pause Recording:** copies aren't recorded until you turn it off (off by default).
-- **Ignored Apps:** apps whose copies are never recorded. They're listed on a page of their own; **+** adds one.
+- **Ignored Apps:** apps whose copies are never recorded. They're listed on a page of their own; **+** adds one. Turn on **Ignore All Apps Except Listed** there to do the opposite: only copies from the listed apps are recorded, and none from windows Laccy can't tie to an app (off by default).
 - **Ignored Patterns:** regular expressions; text copies, and file copies by their paths, that match one are never recorded. Patterns are case-sensitive unless they start with `(?i)`, so `(?i)^sk-` skips keys starting with `sk-` or `SK-`. They're listed on a page of their own; **+** adds one.
 - **Clear History on Logout:** start each login with only your pinned items (off by default). Laccy clears when it first starts after you log in again, so it also works after a shutdown, a crash or a power cut; until then the old history stays in the history file.
 - **Clear the Clipboard Too:** clearing the history, from the popup or the top bar menu, also empties what's currently copied (off by default).
