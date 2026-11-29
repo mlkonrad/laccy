@@ -173,7 +173,10 @@ impl Popup {
                 glib::idle_add_local_once(glib::clone!(
                     #[weak]
                     popup,
-                    move || popup.list_deferred_rows()
+                    move || {
+                        popup.list_deferred_rows();
+                        popup.reveal_selected_later();
+                    }
                 ));
             }
         ));
@@ -650,8 +653,27 @@ impl Popup {
         }
         self.stack.set_visible_child_name(if matches.is_empty() { "empty" } else { "items" });
         if !matches.is_empty() {
-            self.select(first as u32);
+            // From the top, so pinned items above the selected one stay in
+            // view: scrolling to it before the rows are laid out would put it
+            // at the top edge. Once they are, it's only scrolled to if it's
+            // below the bottom edge, past many pinned items.
+            self.selection.set_selected(first as u32);
+            self.list.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+            if self.first_frame_drawn.get() {
+                self.reveal_selected_later();
+            }
         }
+    }
+
+    /// Scrolls the selected item into view, once GTK has laid out the rows.
+    fn reveal_selected_later(&self) {
+        let list = self.list.clone();
+        let selection = self.selection.clone();
+        glib::idle_add_local_once(move || {
+            if selection.selected() != gtk::INVALID_LIST_POSITION {
+                list.scroll_to(selection.selected(), gtk::ListScrollFlags::NONE, None);
+            }
+        });
     }
 
     /// Another press of the shortcut while the popup is open. With the
