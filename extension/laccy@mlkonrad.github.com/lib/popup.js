@@ -1,5 +1,7 @@
 // Opens and closes the Laccy popup window.
 
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 
@@ -15,6 +17,17 @@ const CLOSE_WAIT_MS = 500;
 const CLOSE_POLL_MS = 20;
 // Pressing it while the popup is closing reopens it afterwards.
 const CLOSING_WAIT_US = 2 * GLib.USEC_PER_SEC;
+// The app's actions, which GApplication exports on the session bus.
+const APP_OBJECT_PATH = `/${APP_ID.replaceAll('.', '/')}`;
+const MODIFIERS_MASK = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK |
+    Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
+    Clutter.ModifierType.HYPER_MASK | Clutter.ModifierType.META_MASK;
+
+// Whether a modifier key, like the Super of Super+V, is held down.
+function modifiersHeld() {
+    const [, , mods] = global.get_pointer();
+    return (mods & MODIFIERS_MASK) !== 0;
+}
 
 export class PopupLauncher {
     // `onLaunch()` runs when the popup is started, `onShown(window)` when its
@@ -26,6 +39,7 @@ export class PopupLauncher {
         this._onClosed = onClosed;
         this._launchTimeoutId = 0;
         this._closeWhenShown = false;
+        this._shortcutsWhenShown = 0;
         this._closeTimeoutId = 0;
         this._shownPopup = null;
         this._closingPopup = null;
@@ -54,13 +68,21 @@ export class PopupLauncher {
             return;
         }
         this._closingPopup = null;
+        // Pressed again with the shortcut's modifiers held: the popup selects
+        // the next item if they were held since it opened, or closes.
         if (this._shownPopup) {
-            this._closePopup(this._shownPopup);
+            if (modifiersHeld())
+                this._sendShortcut();
+            else
+                this._closePopup(this._shownPopup);
             return;
         }
         const popupComing = global.get_window_actors().some(actor => isPopup(actor.meta_window));
         if (this._launchTimeoutId || popupComing) {
-            this._closeWhenShown = !this._closeWhenShown;
+            if (modifiersHeld())
+                this._shortcutsWhenShown++;
+            else
+                this._closeWhenShown = !this._closeWhenShown;
             return;
         }
 
@@ -108,8 +130,10 @@ export class PopupLauncher {
                 window.disconnectObject(this);
                 if (window.get_wm_class() !== APP_ID)
                     return;
+                let shortcuts = 0;
                 if (isPopup(window)) {
                     const closeNow = this._closeWhenShown;
+                    shortcuts = this._shortcutsWhenShown;
                     this._endLaunch();
                     this._shownPopup = window;
                     window.connectObject('unmanaged', () => this._onPopupUnmanaged(window), this);
@@ -121,6 +145,8 @@ export class PopupLauncher {
                 }
                 // Without startup notification GNOME may not focus it.
                 window.activate(global.get_current_time());
+                for (let i = 0; i < shortcuts; i++)
+                    this._sendShortcut();
             },
             this);
         skipIfPopup();
@@ -146,6 +172,22 @@ export class PopupLauncher {
             this._launchTimeoutId = 0;
         }
         this._closeWhenShown = false;
+        this._shortcutsWhenShown = 0;
+    }
+
+    // Passes another press of the shortcut to the open popup.
+    _sendShortcut() {
+        Gio.DBus.session.call(
+            APP_ID, APP_OBJECT_PATH, 'org.gtk.Actions', 'Activate',
+            new GLib.Variant('(sava{sv})', ['shortcut', [], {}]),
+            null, Gio.DBusCallFlags.NONE, -1, null,
+            (connection, result) => {
+                try {
+                    connection.call_finish(result);
+                } catch (e) {
+                    console.warn(`Laccy: could not pass the shortcut on: ${e.message}`);
+                }
+            });
     }
 
     _closePopup(window) {

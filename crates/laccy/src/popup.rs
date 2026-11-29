@@ -28,13 +28,22 @@ const INITIAL_ROWS: usize = 20;
 const RELEASE_POLL: std::time::Duration = std::time::Duration::from_millis(10);
 const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Opens the popup, or closes it if it's already open.
-pub fn toggle(app: &adw::Application) {
+/// Opens the popup. If it's already open, the shortcut was pressed again,
+/// see [`Popup::shortcut_pressed`].
+pub fn shortcut(app: &adw::Application) {
+    if !shortcut_again(app) {
+        Popup::present(app);
+    }
+}
+
+/// Passes another press of the shortcut to the open popup. False if none is open.
+pub fn shortcut_again(app: &adw::Application) -> bool {
     match app.windows().into_iter().find(|window| window.widget_name() == WINDOW_NAME) {
         Some(window) => {
-            let _ = WidgetExt::activate_action(&window, "popup.close", None);
+            let _ = WidgetExt::activate_action(&window, "popup.shortcut", None);
+            true
         }
-        None => Popup::present(app),
+        None => false,
     }
 }
 
@@ -71,6 +80,17 @@ pub struct Popup {
     /// Set while a picked item waits for modifier keys to be released before
     /// it's pasted; keys are ignored meanwhile.
     waiting_to_paste: Cell<bool>,
+    /// Whether the modifier keys held when the popup got focus, like the
+    /// Super of Super+V, are still held. Only then does another press of the
+    /// shortcut select the next item instead of closing.
+    shortcut_held: Cell<bool>,
+    /// Set once `shortcut_held` has been read after the popup got focus.
+    shortcut_held_known: Cell<bool>,
+    /// Presses of the shortcut that came before `shortcut_held_known`.
+    pending_shortcuts: Cell<u32>,
+    /// Set while the shortcut cycles through the items; letting go of the
+    /// modifier keys then picks the selected one.
+    cycling: Cell<bool>,
     preview: Preview,
     /// Opens the preview once the selection rests, see [`Popup::schedule_preview`].
     preview_timeout: RefCell<Option<glib::SourceId>>,
@@ -242,6 +262,10 @@ impl Popup {
             dialog_open: Cell::new(false),
             closing: Cell::new(false),
             waiting_to_paste: Cell::new(false),
+            shortcut_held: Cell::new(false),
+            shortcut_held_known: Cell::new(false),
+            pending_shortcuts: Cell::new(0),
+            cycling: Cell::new(false),
             preview,
             preview_timeout: RefCell::default(),
             preview_update: RefCell::default(),
@@ -252,15 +276,15 @@ impl Popup {
     }
 
     fn connect_signals(self: &Rc<Self>) {
-        // Lets `toggle` close the popup through the same path as Esc.
-        let close = gio::SimpleAction::new("close", None);
-        close.connect_activate(glib::clone!(
+        // Lets `shortcut_again` reach the popup.
+        let shortcut = gio::SimpleAction::new("shortcut", None);
+        shortcut.connect_activate(glib::clone!(
             #[weak(rename_to = popup)]
             self,
-            move |_, _| popup.close()
+            move |_, _| popup.shortcut_pressed()
         ));
         let actions = gio::SimpleActionGroup::new();
-        actions.add_action(&close);
+        actions.add_action(&shortcut);
         self.window.insert_action_group("popup", Some(&actions));
 
         self.search.connect_search_changed(glib::clone!(
@@ -321,7 +345,15 @@ impl Popup {
             self,
             move |window| {
                 if window.is_active() {
-                    popup.was_active.set(true);
+                    if !popup.was_active.replace(true) {
+                        // Wayland sends the held modifiers right after the focus,
+                        // so they're known once the events queued with it ran.
+                        glib::idle_add_local_once(glib::clone!(
+                            #[weak]
+                            popup,
+                            move || popup.read_shortcut_held()
+                        ));
+                    }
                 } else if popup.was_active.get() && window.visible_dialog().is_none() && !popup.dialog_open.get() {
                     popup.close();
                 }
@@ -336,6 +368,21 @@ impl Popup {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, _, state| popup.on_key(key, state)
+        ));
+        // The device's modifier state is updated after this runs, so read it later.
+        keys.connect_modifiers(glib::clone!(
+            #[weak(rename_to = popup)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, _| {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak]
+                    popup,
+                    move || popup.modifiers_changed()
+                ));
+                glib::Propagation::Proceed
+            }
         ));
         self.window.add_controller(keys);
 
@@ -470,10 +517,17 @@ impl Popup {
         // GTK builds a row for each of the first ~200 items, on screen or not.
         // Building them all before the popup first shows delays it by about
         // 40 ms, so until then only a screenful is listed.
+        // Without a search the newest unpinned item is selected, as the
+        // shortcut's cycling starts there, also below many pinned items.
+        let first = if query.is_empty() {
+            matches.iter().position(|object| !object.borrow::<Item>().pinned).unwrap_or(0)
+        } else {
+            0
+        };
         let deferred = if self.first_frame_drawn.get() {
             Vec::new()
         } else {
-            matches.split_off(matches.len().min(INITIAL_ROWS))
+            matches.split_off(matches.len().min(INITIAL_ROWS.max(first + 1)))
         };
         self.deferred_rows.replace(deferred);
         // Rows bound by the splice highlight this query and show these
@@ -502,7 +556,57 @@ impl Popup {
         }
         self.stack.set_visible_child_name(if matches.is_empty() { "empty" } else { "items" });
         if !matches.is_empty() {
-            self.select(0);
+            self.select(first as u32);
+        }
+    }
+
+    /// Another press of the shortcut while the popup is open. With the
+    /// modifier keys held since it opened, it selects the next item, and
+    /// letting go of them picks that item, like Alt+Tab for windows. The
+    /// footer is left out, so letting go never clears or quits. Otherwise
+    /// the popup closes.
+    fn shortcut_pressed(self: &Rc<Self>) {
+        if !self.shortcut_held_known.get() {
+            self.pending_shortcuts.set(self.pending_shortcuts.get() + 1);
+            return;
+        }
+        if self.closing.get() || self.waiting_to_paste.get() {
+            return;
+        }
+        if !self.shortcut_held.get() {
+            self.close();
+            return;
+        }
+        self.cycling.set(true);
+        // Past the first screenful, which is listed right after the first frame anyway.
+        self.list_deferred_rows();
+        let count = self.store.n_items();
+        if count > 0 {
+            let next = match self.selection.selected() {
+                gtk::INVALID_LIST_POSITION => 0,
+                position => (position + 1) % count,
+            };
+            self.select(next);
+        }
+    }
+
+    fn read_shortcut_held(self: &Rc<Self>) {
+        self.shortcut_held.set(self.modifiers_held());
+        self.shortcut_held_known.set(true);
+        for _ in 0..self.pending_shortcuts.take() {
+            self.shortcut_pressed();
+        }
+    }
+
+    /// Letting go of the last modifier key ends cycling by picking the
+    /// selected item, as Enter would.
+    fn modifiers_changed(self: &Rc<Self>) {
+        if !self.shortcut_held_known.get() || self.modifiers_held() {
+            return;
+        }
+        self.shortcut_held.set(false);
+        if self.cycling.replace(false) && !self.closing.get() && self.window.visible_dialog().is_none() {
+            self.pick(self.selection.selected(), self.config.paste_automatically, self.config.paste_without_formatting);
         }
     }
 
