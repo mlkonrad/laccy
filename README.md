@@ -37,8 +37,9 @@ copy, then paste wherever you like.
 Laccy is an independent project. It is not affiliated with Maccy and doesn't
 share any code with it.
 
-<!-- The extension's missing-app notice and its extensions.gnome.org
-     description link to #build-and-install, the old name of this section. -->
+<!-- The extension's missing-app notice, and the extensions.gnome.org
+     description before 0.1.7, link to #build-and-install, the old name of
+     this section. -->
 <a name="build-and-install"></a>
 
 ## Install
