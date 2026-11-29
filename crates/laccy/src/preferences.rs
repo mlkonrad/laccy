@@ -384,6 +384,7 @@ fn appearance_page(settings: &gio::Settings) -> adw::PreferencesPage {
     settings.bind(PREVIEW_AUTOMATICALLY_KEY, &automatic_row, "active").build();
     preview_group.add(&automatic_row);
     let delay_row = adw::SpinRow::with_range(200.0, 100_000.0, 100.0);
+    keep_value_when_blank(&delay_row);
     delay_row.set_title("Delay");
     delay_row.set_subtitle("In milliseconds");
     settings.bind(PREVIEW_DELAY_KEY, &delay_row, "value").build();
@@ -399,6 +400,7 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
 
     let list_group = adw::PreferencesGroup::new();
     let size_row = adw::SpinRow::with_range(1.0, 10_000.0, 10.0);
+    keep_value_when_blank(&size_row);
     size_row.set_title("History Size");
     size_row.set_subtitle("Pinned items come on top of this");
     settings.bind(HISTORY_SIZE_KEY, &size_row, "value").build();
@@ -1113,6 +1115,14 @@ fn app_icon(icon: Option<gio::Icon>) -> gtk::Image {
     };
     image.set_icon_size(gtk::IconSize::Large);
     image
+}
+
+/// Makes `row` keep its value when its text is blank, instead of reading the
+/// blank as 0 and storing its lowest value. Some input methods blank the
+/// text by themselves: on Niri with ibus in Wayland mode, opening the History
+/// tab and closing the window set History Size to 1.
+fn keep_value_when_blank(row: &adw::SpinRow) {
+    row.connect_input(|row| row.text().trim().is_empty().then(|| Ok(row.value())));
 }
 
 /// A combo row for a string setting whose values are the names in `choices`,
