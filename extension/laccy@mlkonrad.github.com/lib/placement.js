@@ -10,6 +10,7 @@ export class PopupPlacer {
         this._window = null;
         // Where the popup was opened: the pointer and its monitor.
         this._anchor = null;
+        this._placed = false;
     }
 
     destroy() {
@@ -28,7 +29,9 @@ export class PopupPlacer {
         const [x, y] = global.get_pointer();
         this._window = window;
         this._anchor = {position, x, y, monitor: global.display.get_current_monitor()};
-        // The preview makes the popup wider, which could push it off screen.
+        this._placed = false;
+        // The preview makes the popup wider and its items change its height,
+        // which could push it off screen.
         window.connectObject(
             'size-changed', () => this._move(),
             'unmanaged', () => this._forget(),
@@ -41,13 +44,19 @@ export class PopupPlacer {
         const area = this._window.get_work_area_for_monitor(monitor);
         const frame = this._window.get_frame_rect();
         let left, top;
-        if (position === 'center') {
+        if (this._placed) {
+            // Later size changes keep the top-left corner, so the popup
+            // doesn't jump while a search shortens the list.
+            left = frame.x;
+            top = frame.y;
+        } else if (position === 'center') {
             left = area.x + Math.floor((area.width - frame.width) / 2);
             top = area.y + Math.floor((area.height - frame.height) / 2);
         } else {
             left = x;
             top = y;
         }
+        this._placed = true;
         // Keep it inside the work area, preferring the top-left edge if it
         // doesn't fit at all.
         left = Math.max(area.x, Math.min(left, area.x + area.width - frame.width));
@@ -60,5 +69,6 @@ export class PopupPlacer {
         this._window?.disconnectObject(this);
         this._window = null;
         this._anchor = null;
+        this._placed = false;
     }
 }

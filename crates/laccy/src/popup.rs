@@ -18,7 +18,17 @@ const NUMBERED_ITEMS: usize = 9;
 /// Tells the popup apart from the preferences window.
 const WINDOW_NAME: &str = "laccy-popup";
 const POPUP_WIDTH: i32 = 480;
+/// The popup is as tall as its items need, up to this.
 const POPUP_HEIGHT: i32 = 540;
+/// Room for about three items, so a short history doesn't make a sliver.
+const MIN_LIST_HEIGHT: i32 = 120;
+/// Room for a few lines of text in the preview, above its details.
+const PREVIEW_TEXT_HEIGHT: i32 = 120;
+/// Measures again once new rows are laid out: until then, GTK estimates
+/// their height from the rows it has, which images can make wrong.
+const FIT_AGAIN_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+/// Long enough for the banner's reveal animation.
+const BANNER_FIT_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 /// How much wider the popup gets while the preview is open.
 const PREVIEW_WIDTH: i32 = 400;
 /// More rows than fit in the popup, listed before it first shows (see `Popup::apply_filter`).
@@ -52,6 +62,8 @@ pub struct Popup {
     search: gtk::SearchEntry,
     banner: adw::Banner,
     stack: gtk::Stack,
+    /// The search field, the list and the footer: what the popup's height follows.
+    content: gtk::Box,
     empty: adw::StatusPage,
     list: gtk::ListView,
     /// Clear, Preferences..., About and Quit below the list.
@@ -101,6 +113,8 @@ pub struct Popup {
     preview_update: RefCell<Option<glib::SourceId>>,
     /// Set when the preview is closed by hand, so it doesn't open by itself again.
     preview_dismissed: Cell<bool>,
+    /// Resizes the popup once its rows are laid out, see [`Popup::fit_height`].
+    fit_update: RefCell<Option<glib::SourceId>>,
     /// Matches past the first `INITIAL_ROWS`, listed once the first frame is drawn.
     deferred_rows: RefCell<Vec<glib::BoxedAnyObject>>,
     first_frame_drawn: Cell<bool>,
@@ -132,6 +146,8 @@ impl Popup {
         popup.check_extension();
         // Otherwise GTK can start with the footer focused, where Enter would activate Clear.
         popup.search.grab_focus();
+        // Sized before it shows, so it doesn't visibly grow or shrink then.
+        popup.fit_height();
         popup.window.present();
         popup.list_deferred_rows_after_first_frame();
     }
@@ -171,6 +187,40 @@ impl Popup {
         }
     }
 
+    /// Makes the popup as tall as its items need, from about three rows up
+    /// to `POPUP_HEIGHT`, like Maccy. While the preview is open it's at least
+    /// tall enough for a few lines of text above the details.
+    fn fit_height(&self) {
+        let width = if self.preview.is_open() { POPUP_WIDTH + PREVIEW_WIDTH } else { POPUP_WIDTH };
+        let (_, needed, _, _) = self.content.measure(gtk::Orientation::Vertical, POPUP_WIDTH);
+        let (_, page, _, _) = self.stack.measure(gtk::Orientation::Vertical, POPUP_WIDTH);
+        let mut height = needed.max(needed - page + MIN_LIST_HEIGHT);
+        if self.preview.is_open() {
+            let (details, _, _, _) = self.preview.pane.measure(gtk::Orientation::Vertical, PREVIEW_WIDTH);
+            height = height.max(details + PREVIEW_TEXT_HEIGHT);
+        }
+        self.window.set_default_size(width, height.min(POPUP_HEIGHT));
+    }
+
+    /// Runs [`Popup::fit_height`] after `delay`, once, however often it's asked.
+    fn queue_fit_height(self: &Rc<Self>, delay: std::time::Duration) {
+        if let Some(source) = self.fit_update.take() {
+            source.remove();
+        }
+        let source = glib::timeout_add_local_once(
+            delay,
+            glib::clone!(
+                #[weak(rename_to = popup)]
+                self,
+                move || {
+                    popup.fit_update.take();
+                    popup.fit_height();
+                }
+            ),
+        );
+        self.fit_update.replace(Some(source));
+    }
+
     fn build(app: &adw::Application, history: Rc<History>, config: Config) -> Self {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let sections = gtk::SortListModel::new(Some(store.clone()), None::<gtk::Sorter>);
@@ -199,16 +249,19 @@ impl Popup {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
 
+        // Asks for the list's full height, so the popup can follow it.
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
+            .propagate_natural_height(true)
             .child(&list)
             .build();
 
         let empty = adw::StatusPage::builder().icon_name("edit-paste-symbolic").build();
         empty.add_css_class("compact");
 
-        let stack = gtk::Stack::new();
+        // As tall as the page shown, not the taller one.
+        let stack = gtk::Stack::builder().vhomogeneous(false).build();
         stack.add_named(&scrolled, Some("items"));
         stack.add_named(&empty, Some("empty"));
 
@@ -261,6 +314,7 @@ impl Popup {
             search,
             banner,
             stack,
+            content,
             empty,
             list,
             footer,
@@ -286,6 +340,7 @@ impl Popup {
             preview_timeout: RefCell::default(),
             preview_update: RefCell::default(),
             preview_dismissed: Cell::new(false),
+            fit_update: RefCell::default(),
             deferred_rows: RefCell::default(),
             first_frame_drawn: Cell::new(false),
         }
@@ -312,6 +367,22 @@ impl Popup {
                 // the item before it, so no selection notify comes.
                 popup.selection_changed();
             }
+        ));
+
+        // Rows listed or removed: a search, a copy, the rows past the first screenful.
+        self.store.connect_items_changed(glib::clone!(
+            #[weak(rename_to = popup)]
+            self,
+            move |_, _, _, _| {
+                popup.fit_height();
+                popup.queue_fit_height(FIT_AGAIN_DELAY);
+            }
+        ));
+        // Its reveal is animated.
+        self.banner.connect_revealed_notify(glib::clone!(
+            #[weak(rename_to = popup)]
+            self,
+            move |_| popup.queue_fit_height(BANNER_FIT_DELAY)
         ));
 
         self.selection.connect_selected_notify(glib::clone!(
@@ -1018,7 +1089,10 @@ impl Popup {
 
     fn close(&self) {
         if !self.closing.replace(true) {
-            for source in [self.preview_timeout.take(), self.preview_update.take()].into_iter().flatten() {
+            for source in [self.preview_timeout.take(), self.preview_update.take(), self.fit_update.take()]
+                .into_iter()
+                .flatten()
+            {
                 source.remove();
             }
             self.window.close();
@@ -1043,8 +1117,7 @@ impl Popup {
         }
         self.preview.pane.set_visible(open);
         self.preview.separator.set_visible(open);
-        let width = if open { POPUP_WIDTH + PREVIEW_WIDTH } else { POPUP_WIDTH };
-        self.window.set_default_size(width, POPUP_HEIGHT);
+        self.fit_height();
         if open {
             self.update_preview();
         } else {
