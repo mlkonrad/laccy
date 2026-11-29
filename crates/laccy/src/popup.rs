@@ -18,7 +18,11 @@ const NUMBERED_ITEMS: usize = 9;
 /// Tells the popup apart from the preferences window.
 const WINDOW_NAME: &str = "laccy-popup";
 const POPUP_WIDTH: i32 = 480;
-/// The popup is as tall as its items need, up to this.
+/// The popup is as tall as its items need, up to this, or `SCREEN_SHARE` of
+/// its screen's height on smaller screens.
+const MAX_POPUP_HEIGHT: i32 = 800;
+const SCREEN_SHARE: f64 = 0.85;
+/// The popup's first size, before its items are measured.
 const POPUP_HEIGHT: i32 = 540;
 /// Room for about three items, so a short history doesn't make a sliver.
 const MIN_LIST_HEIGHT: i32 = 120;
@@ -115,6 +119,8 @@ pub struct Popup {
     preview_dismissed: Cell<bool>,
     /// Resizes the popup once its rows are laid out, see [`Popup::fit_height`].
     fit_update: RefCell<Option<glib::SourceId>>,
+    /// The tallest the popup gets on its screen, see [`max_height`].
+    max_height: Cell<i32>,
     /// Matches past the first `INITIAL_ROWS`, listed once the first frame is drawn.
     deferred_rows: RefCell<Vec<glib::BoxedAnyObject>>,
     first_frame_drawn: Cell<bool>,
@@ -191,7 +197,7 @@ impl Popup {
     }
 
     /// Makes the popup as tall as its items need, from about three rows up
-    /// to `POPUP_HEIGHT`, like Maccy. While the preview is open it's at least
+    /// to `max_height`. While the preview is open it's at least
     /// tall enough for a few lines of text above the details.
     fn fit_height(&self) {
         let width = if self.preview.is_open() { POPUP_WIDTH + PREVIEW_WIDTH } else { POPUP_WIDTH };
@@ -202,7 +208,7 @@ impl Popup {
             let (details, _, _, _) = self.preview.pane.measure(gtk::Orientation::Vertical, PREVIEW_WIDTH);
             height = height.max(details + PREVIEW_TEXT_HEIGHT);
         }
-        self.window.set_default_size(width, height.min(POPUP_HEIGHT));
+        self.window.set_default_size(width, height.min(self.max_height.get()));
     }
 
     /// Runs [`Popup::fit_height`] after `delay`, once, however often it's asked.
@@ -344,6 +350,16 @@ impl Popup {
             preview_update: RefCell::default(),
             preview_dismissed: Cell::new(false),
             fit_update: RefCell::default(),
+            // Its screen is known once it shows; until then, the smallest one.
+            max_height: Cell::new(
+                gdk::Display::default()
+                    .map(|display| display.monitors())
+                    .into_iter()
+                    .flat_map(|monitors| monitors.iter::<gdk::Monitor>().flatten().collect::<Vec<_>>())
+                    .map(|monitor| max_height(&monitor))
+                    .min()
+                    .unwrap_or(MAX_POPUP_HEIGHT),
+            ),
             deferred_rows: RefCell::default(),
             first_frame_drawn: Cell::new(false),
         }
@@ -430,6 +446,24 @@ impl Popup {
         ));
 
         // Clicking anywhere else dismisses the popup.
+        // The screen the popup shows on limits its height.
+        self.window.connect_realize(glib::clone!(
+            #[weak(rename_to = popup)]
+            self,
+            move |window| {
+                if let Some(surface) = window.surface() {
+                    surface.connect_enter_monitor(glib::clone!(
+                        #[weak]
+                        popup,
+                        move |_, monitor| {
+                            popup.max_height.set(max_height(monitor));
+                            popup.fit_height();
+                        }
+                    ));
+                }
+            }
+        ));
+
         self.window.connect_is_active_notify(glib::clone!(
             #[weak(rename_to = popup)]
             self,
@@ -1662,6 +1696,13 @@ fn named_child<T: IsA<gtk::Widget>>(row: &gtk::Widget, name: &str) -> T {
         child = widget.next_sibling();
     }
     panic!("row has no {name}");
+}
+
+/// The tallest the popup gets on `monitor`: `MAX_POPUP_HEIGHT`, or less on a
+/// small screen so it fits with room around it.
+fn max_height(monitor: &gdk::Monitor) -> i32 {
+    let screen = (f64::from(monitor.geometry().height()) * SCREEN_SHARE) as i32;
+    screen.clamp(POPUP_HEIGHT.min(monitor.geometry().height()), MAX_POPUP_HEIGHT)
 }
 
 /// Sorts pinned items before or after the others, as `pin_to` lists them.
