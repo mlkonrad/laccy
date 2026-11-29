@@ -454,7 +454,7 @@ you close it, it waits for Ctrl+Space until the popup opens again. The
 popup widens to the right while it's open.
 
 The popup is as tall as its items need, from about three rows up to
-540 pixels, and grows or shrinks as copies come in, items are deleted or a
+800 pixels (85% of the screen's height on smaller screens), and grows or shrinks as copies come in, items are deleted or a
 search narrows the list. Longer lists scroll.
 
 ## Top bar icon
