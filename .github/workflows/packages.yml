@@ -62,8 +62,12 @@ jobs:
             run: scripts/test-arch-package.sh --local
           - name: openSUSE Tumbleweed
             run: scripts/build-obs-source.sh --local --test
+          # As root: rootless podman's network on GitHub's machines can't
+          # reach Ubuntu's mirrors, which are plain HTTP, while root's can.
           - name: Ubuntu 26.04
-            run: scripts/build-ppa-source.sh --test
+            run: |
+              sudo git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              sudo env "PATH=$PATH" scripts/build-ppa-source.sh --test
           - name: NixOS
             run: scripts/test-nix-flake.sh
     steps:
