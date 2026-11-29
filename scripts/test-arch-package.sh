@@ -40,7 +40,7 @@ fi
 # sandbox; a rootless container can only do that with --privileged.
 podman run --rm --privileged -v "$out:/build:z" "$image" bash -euc '
     # A pacman hook may report "command failed to execute correctly" here:
-    # some hooks can't run in a container, and it doesn't affect the build.
+    # some hooks cannot run in a container, and it does not affect the build.
     pacman -Syu --noconfirm --needed base-devel namcap >/dev/null
     deps=$(source /build/PKGBUILD && printf "%s\n" "${depends[@]}" "${makedepends[@]}")
     pacman -S --noconfirm --needed $deps >/dev/null
