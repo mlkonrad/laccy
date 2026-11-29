@@ -28,6 +28,13 @@ fi
 # The extension is symlinked, so edits to its JS apply after re-logging in.
 ext_dir="$data_dir/gnome-shell/extensions/$uuid"
 glib-compile-schemas "$root/extension/$uuid/schemas"
+# A packaged Laccy puts its schema in the system folder, which the app and
+# laccyd read before the extension's, so they would miss settings newer than
+# the package. GLib reads the user's schema folder first.
+schema_dir="$data_dir/glib-2.0/schemas"
+install -Dm644 "$root/extension/$uuid/schemas/org.gnome.shell.extensions.laccy.gschema.xml" \
+    "$schema_dir/org.gnome.shell.extensions.laccy.gschema.xml"
+glib-compile-schemas "$schema_dir"
 # A real folder is the extension from extensions.gnome.org; keep using it.
 if [ -d "$ext_dir" ] && [ ! -L "$ext_dir" ]; then
     echo "Keeping the extension installed from extensions.gnome.org."
