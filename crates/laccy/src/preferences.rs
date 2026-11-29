@@ -8,7 +8,7 @@
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use laccy_core::config::{
-    self, CLEAR_ON_LOGOUT_KEY, CLEAR_SYSTEM_CLIPBOARD_KEY, HIGHLIGHT_MATCHES_KEY, HISTORY_SIZE_KEY, Highlight, IGNORED_APPS_KEY, IGNORED_PATTERNS_KEY,
+    self, CLEAR_ON_LOGOUT_KEY, CLEAR_SYSTEM_CLIPBOARD_KEY, HIGHLIGHT_MATCHES_KEY, HISTORY_SIZE_KEY, Highlight, IGNORE_UNLISTED_APPS_KEY, IGNORED_APPS_KEY, IGNORED_PATTERNS_KEY,
     PASTE_AUTOMATICALLY_KEY, PASTE_WITHOUT_FORMATTING_KEY, PAUSED_KEY, POPUP_POSITION_KEY, PREVIEW_AUTOMATICALLY_KEY, PREVIEW_DELAY_KEY,
     RECORD_FILES_KEY, RECORD_IMAGES_KEY,
     RECORD_TEXT_KEY, SEARCH_MODE_KEY, SHOW_APP_ICONS_KEY, SHOW_COLOR_SWATCHES_KEY, SHOW_INDICATOR_KEY,
@@ -98,9 +98,11 @@ pub fn present(app: &adw::Application, page: Option<&str>) {
     navigation.add(&adw::NavigationPage::builder().title("Preferences").tag(MAIN_PAGE).child(&toolbar).build());
     if let Some(settings) = &settings {
         if gnome_shell() {
-            navigation.add(&subpage(IGNORED_APPS_PAGE, "Ignored Apps", ignored_apps_group(settings)));
+            let (groups, add_button) = ignored_apps_groups(settings);
+            navigation.add(&subpage(IGNORED_APPS_PAGE, "Ignored Apps", &groups, &add_button));
         }
-        navigation.add(&subpage(IGNORED_PATTERNS_PAGE, "Ignored Patterns", ignored_patterns_group(settings)));
+        let (group, add_button) = ignored_patterns_group(settings);
+        navigation.add(&subpage(IGNORED_PATTERNS_PAGE, "Ignored Patterns", &[group], &add_button));
     }
 
     let window = adw::ApplicationWindow::builder()
@@ -164,11 +166,13 @@ pub fn present(app: &adw::Application, page: Option<&str>) {
 
 /// A navigation page showing `group` under its own header bar, which has a
 /// back button and `add_button`.
-fn subpage(tag: &str, title: &str, (group, add_button): (adw::PreferencesGroup, gtk::Button)) -> adw::NavigationPage {
+fn subpage(tag: &str, title: &str, groups: &[adw::PreferencesGroup], add_button: &gtk::Button) -> adw::NavigationPage {
     let page = adw::PreferencesPage::new();
-    page.add(&group);
+    for group in groups {
+        page.add(group);
+    }
     let header = adw::HeaderBar::new();
-    header.pack_end(&add_button);
+    header.pack_end(add_button);
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     toolbar.set_content(Some(&page));
@@ -176,21 +180,23 @@ fn subpage(tag: &str, title: &str, (group, add_button): (adw::PreferencesGroup, 
 }
 
 /// A row that opens the subpage tagged `tag` and counts the entries of the
-/// string list setting `key` as its subtitle.
+/// string list setting `key` as its subtitle. `count` also gets the settings,
+/// and runs again when any of them changes.
 fn subpage_row(
     settings: &gio::Settings,
     navigation: &adw::NavigationView,
     key: &'static str,
     tag: &'static str,
     title: &str,
-    count: fn(usize) -> String,
+    count: fn(&gio::Settings, usize) -> String,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder().title(title).activatable(true).build();
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    let show_count = move |settings: &gio::Settings, row: &adw::ActionRow| row.set_subtitle(&count(settings.strv(key).len()));
+    let show_count =
+        move |settings: &gio::Settings, row: &adw::ActionRow| row.set_subtitle(&count(settings, settings.strv(key).len()));
     show_count(settings, &row);
     settings.connect_changed(
-        Some(key),
+        None,
         glib::clone!(
             #[weak]
             row,
@@ -446,11 +452,14 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
     privacy_group.add(&pause_row);
     // Only GNOME Shell knows which app made a copy, so only there can apps be ignored.
     if gnome_shell() {
-        privacy_group.add(&subpage_row(settings, navigation, IGNORED_APPS_KEY, IGNORED_APPS_PAGE, "Ignored Apps", |count| {
-            match count {
-                0 => "None".to_owned(),
-                1 => "1 app".to_owned(),
-                count => format!("{count} apps"),
+        privacy_group.add(&subpage_row(settings, navigation, IGNORED_APPS_KEY, IGNORED_APPS_PAGE, "Ignored Apps", |settings, count| {
+            match (config::ignores_unlisted_apps(settings), count) {
+                (false, 0) => "None".to_owned(),
+                (false, 1) => "1 app".to_owned(),
+                (false, count) => format!("{count} apps"),
+                (true, 0) => "All apps".to_owned(),
+                (true, 1) => "All but 1 app".to_owned(),
+                (true, count) => format!("All but {count} apps"),
             }
         }));
     }
@@ -460,7 +469,7 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
         IGNORED_PATTERNS_KEY,
         IGNORED_PATTERNS_PAGE,
         "Ignored Patterns",
-        |count| match count {
+        |_, count| match count {
             0 => "None".to_owned(),
             1 => "1 pattern".to_owned(),
             count => format!("{count} patterns"),
@@ -810,17 +819,25 @@ fn pattern_dialog(settings: &gio::Settings) -> adw::Dialog {
     dialog
 }
 
-/// The ignored apps list, and the button for its header bar that adds one.
-fn ignored_apps_group(settings: &gio::Settings) -> (adw::PreferencesGroup, gtk::Button) {
-    let group = adw::PreferencesGroup::builder()
-        .description(
-            "Copies from these apps are never saved. Passwords copied from password managers are always skipped.",
-        )
-        .build();
+/// The switch between ignoring the listed apps and ignoring all others, the
+/// list itself, and the button for its header bar that adds an app.
+fn ignored_apps_groups(settings: &gio::Settings) -> (Vec<adw::PreferencesGroup>, gtk::Button) {
+    let mut groups = Vec::new();
+    // An older installed schema may not have the key yet, and binding a missing key aborts.
+    if settings.settings_schema().is_some_and(|schema| schema.has_key(IGNORE_UNLISTED_APPS_KEY)) {
+        let mode_group = adw::PreferencesGroup::new();
+        let unlisted_row = adw::SwitchRow::builder()
+            .title("Ignore All Apps Except Listed")
+            .subtitle("Save copies only from the apps below")
+            .build();
+        settings.bind(IGNORE_UNLISTED_APPS_KEY, &unlisted_row, "active").build();
+        mode_group.add(&unlisted_row);
+        groups.push(mode_group);
+    }
 
     let add_button = gtk::Button::builder()
         .icon_name("list-add-symbolic")
-        .tooltip_text("Ignore an App")
+        .tooltip_text("Add an App")
         .build();
     add_button.connect_clicked(glib::clone!(
         #[strong]
@@ -828,17 +845,25 @@ fn ignored_apps_group(settings: &gio::Settings) -> (adw::PreferencesGroup, gtk::
         move |button| app_picker(&settings).present(Some(button))
     ));
 
-    let placeholder = gtk::Label::builder()
-        .label("No ignored apps")
-        .margin_top(12)
-        .margin_bottom(12)
-        .build();
+    let group = adw::PreferencesGroup::new();
+    let placeholder = gtk::Label::builder().margin_top(12).margin_bottom(12).build();
     placeholder.add_css_class("dim-label");
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     list.add_css_class("boxed-list");
     list.set_placeholder(Some(&placeholder));
     group.add(&list);
 
+    let describe = move |settings: &gio::Settings, group: &adw::PreferencesGroup| {
+        let only_listed = config::ignores_unlisted_apps(settings);
+        group.set_description(Some(if only_listed {
+            "Only copies from these apps are saved, and none from windows Laccy can't tie to an app. \
+             Passwords copied from password managers are always skipped."
+        } else {
+            "Copies from these apps are never saved. Passwords copied from password managers are always skipped."
+        }));
+        placeholder.set_label(if only_listed { "No apps listed, so nothing is saved" } else { "No ignored apps" });
+    };
+    describe(settings, &group);
     fill_ignored_apps(&list, settings);
     settings.connect_changed(
         Some(IGNORED_APPS_KEY),
@@ -848,8 +873,18 @@ fn ignored_apps_group(settings: &gio::Settings) -> (adw::PreferencesGroup, gtk::
             move |settings, _| fill_ignored_apps(&list, settings)
         ),
     );
+    // Connected for every key: one missing from an older schema can't be named here.
+    settings.connect_changed(
+        None,
+        glib::clone!(
+            #[weak]
+            group,
+            move |settings, _| describe(settings, &group)
+        ),
+    );
+    groups.push(group);
 
-    (group, add_button)
+    (groups, add_button)
 }
 
 fn fill_ignored_apps(list: &gtk::ListBox, settings: &gio::Settings) {
@@ -869,7 +904,7 @@ fn fill_ignored_apps(list: &gtk::ListBox, settings: &gio::Settings) {
 
         let remove_button = gtk::Button::builder()
             .icon_name("user-trash-symbolic")
-            .tooltip_text("Stop Ignoring")
+            .tooltip_text("Remove")
             .valign(gtk::Align::Center)
             .build();
         remove_button.add_css_class("flat");
@@ -887,7 +922,7 @@ fn fill_ignored_apps(list: &gtk::ListBox, settings: &gio::Settings) {
     }
 }
 
-/// A dialog listing installed apps; picking one adds it to the ignored apps.
+/// A dialog listing installed apps; picking one adds it to the ignored apps list.
 fn app_picker(settings: &gio::Settings) -> adw::Dialog {
     let ignored = strings(settings, IGNORED_APPS_KEY);
     let mut apps: Vec<(String, gio::AppInfo)> = gio::AppInfo::all()
@@ -899,7 +934,7 @@ fn app_picker(settings: &gio::Settings) -> adw::Dialog {
     apps.sort_by_cached_key(|(_, app)| app.display_name().to_lowercase());
 
     let dialog = adw::Dialog::builder()
-        .title("Ignore App")
+        .title("Add App")
         .content_width(420)
         .content_height(560)
         .build();

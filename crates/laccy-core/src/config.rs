@@ -19,6 +19,8 @@ pub const PASTE_AUTOMATICALLY_KEY: &str = "paste-automatically";
 pub const PASTE_WITHOUT_FORMATTING_KEY: &str = "paste-without-formatting";
 pub const HISTORY_SIZE_KEY: &str = "history-size";
 pub const IGNORED_APPS_KEY: &str = "ignored-apps";
+/// Turns the ignored apps into the only apps whose copies are recorded.
+pub const IGNORE_UNLISTED_APPS_KEY: &str = "ignore-unlisted-apps";
 pub const IGNORED_PATTERNS_KEY: &str = "ignored-patterns";
 /// Only read by the extension, which stops passing copies on while it's set.
 pub const PAUSED_KEY: &str = "paused";
@@ -89,6 +91,8 @@ pub struct Config {
     pub paste_without_formatting: bool,
     /// Desktop app IDs whose copies are never recorded, e.g. `org.keepassxc.KeePassXC.desktop`.
     pub ignored_apps: Vec<String>,
+    /// Record copies only from `ignored_apps`, and none from unknown apps.
+    pub ignore_unlisted_apps: bool,
     /// Regular expressions; text and file copies matching any of them are not recorded.
     pub ignored_patterns: Vec<String>,
     /// Which kinds of copies are recorded.
@@ -131,6 +135,7 @@ impl Default for Config {
             paste_automatically: false,
             paste_without_formatting: false,
             ignored_apps: Vec::new(),
+            ignore_unlisted_apps: false,
             ignored_patterns: Vec::new(),
             record_text: true,
             record_images: true,
@@ -164,6 +169,7 @@ impl Config {
             paste_automatically: settings.boolean(PASTE_AUTOMATICALLY_KEY),
             paste_without_formatting: settings.boolean(PASTE_WITHOUT_FORMATTING_KEY),
             ignored_apps: settings.strv(IGNORED_APPS_KEY).iter().map(ToString::to_string).collect(),
+            ignore_unlisted_apps: ignores_unlisted_apps(settings),
             ignored_patterns: settings.strv(IGNORED_PATTERNS_KEY).iter().map(ToString::to_string).collect(),
             record_text: settings.boolean(RECORD_TEXT_KEY),
             record_images: settings.boolean(RECORD_IMAGES_KEY),
@@ -184,13 +190,18 @@ impl Config {
         }
     }
 
+    /// Whether copies from `app_id` are dropped. An empty ID is an app that
+    /// couldn't be told, which is only dropped with `ignore_unlisted_apps`.
     pub fn is_ignored(&self, app_id: &str) -> bool {
-        !app_id.is_empty() && self.ignored_apps.iter().any(|ignored| ignored == app_id)
+        let listed = !app_id.is_empty() && self.ignored_apps.iter().any(|ignored| ignored == app_id);
+        listed != self.ignore_unlisted_apps
     }
 
     /// Whether a copy of `content` from `source_app` should be recorded.
-    pub fn should_record(&self, content: &Content, source_app: &str) -> bool {
-        if self.is_ignored(source_app) {
+    /// `None` means the caller never knows the app (laccy-wayland), so the
+    /// app rules don't apply.
+    pub fn should_record(&self, content: &Content, source_app: Option<&str>) -> bool {
+        if source_app.is_some_and(|app_id| self.is_ignored(app_id)) {
             return false;
         }
         match content {
@@ -256,6 +267,13 @@ pub fn pattern_error(pattern: &str) -> Option<String> {
 /// Case-sensitive; `(?i)` turns that off.
 fn compile_pattern(pattern: &str) -> Result<Option<glib::Regex>, glib::Error> {
     glib::Regex::new(pattern, glib::RegexCompileFlags::DEFAULT, glib::RegexMatchFlags::DEFAULT)
+}
+
+/// Whether only listed apps are recorded. False with an extension whose
+/// schema predates the key, since reading a missing key aborts.
+pub fn ignores_unlisted_apps(settings: &gio::Settings) -> bool {
+    settings.settings_schema().is_some_and(|schema| schema.has_key(IGNORE_UNLISTED_APPS_KEY))
+        && settings.boolean(IGNORE_UNLISTED_APPS_KEY)
 }
 
 /// Laccy's settings, using the schema that ships with the GNOME Shell
@@ -364,24 +382,51 @@ mod tests {
         let files = |uris: &[&str]| Content::Files(uris.iter().map(|uri| uri.to_string()).collect());
         let image = |mime_type: &str, data: &[u8]| Content::Image { mime_type: mime_type.to_owned(), data: data.to_vec() };
 
-        assert!(config.should_record(&text("hello"), ""));
-        assert!(!config.should_record(&text("hello"), "secret.desktop"));
-        assert!(!config.should_record(&text(" \n\t"), ""));
-        assert!(!config.should_record(&text(&"x".repeat(21)), ""));
+        assert!(config.should_record(&text("hello"), Some("")));
+        assert!(!config.should_record(&text("hello"), Some("secret.desktop")));
+        assert!(!config.should_record(&text(" \n\t"), Some("")));
+        assert!(!config.should_record(&text(&"x".repeat(21)), Some("")));
 
-        assert!(config.should_record(&files(&["file:///a", "file:///b"]), ""));
-        assert!(!config.should_record(&files(&[]), ""));
-        assert!(!config.should_record(&files(&["file:///a", "https://example.com/"]), ""));
-        assert!(!config.should_record(&files(&["file:///aaaaaaaaaa", "file:///bbbbbbbbbb"]), ""));
+        assert!(config.should_record(&files(&["file:///a", "file:///b"]), Some("")));
+        assert!(!config.should_record(&files(&[]), Some("")));
+        assert!(!config.should_record(&files(&["file:///a", "https://example.com/"]), Some("")));
+        assert!(!config.should_record(&files(&["file:///aaaaaaaaaa", "file:///bbbbbbbbbb"]), Some("")));
 
-        assert!(config.should_record(&image("image/png", b"\x89PNG\r\n\x1a\n"), ""));
-        assert!(!config.should_record(&image("image/png", b""), ""));
-        assert!(!config.should_record(&image("image/png", b"\x89PNG\r\n\x1a\n1"), ""));
-        assert!(!config.should_record(&image("text/html", b"\x89PNG\r\n\x1a\n"), ""));
+        assert!(config.should_record(&image("image/png", b"\x89PNG\r\n\x1a\n"), Some("")));
+        assert!(!config.should_record(&image("image/png", b""), Some("")));
+        assert!(!config.should_record(&image("image/png", b"\x89PNG\r\n\x1a\n1"), Some("")));
+        assert!(!config.should_record(&image("text/html", b"\x89PNG\r\n\x1a\n"), Some("")));
         // Only common formats, and only data that starts like the format it claims.
-        assert!(config.should_record(&image("image/jpeg", b"\xff\xd8\xff"), ""));
-        assert!(!config.should_record(&image("image/png", b"/* XPM */"), ""));
-        assert!(!config.should_record(&image("image/x-xpixmap", b"/* XPM */"), ""));
+        assert!(config.should_record(&image("image/jpeg", b"\xff\xd8\xff"), Some("")));
+        assert!(!config.should_record(&image("image/png", b"/* XPM */"), Some("")));
+        assert!(!config.should_record(&image("image/x-xpixmap", b"/* XPM */"), Some("")));
+    }
+
+    #[test]
+    fn records_only_listed_apps_when_asked() {
+        let text = Content::Text("hello".to_owned());
+        let config = Config {
+            ignored_apps: vec!["editor.desktop".to_owned()],
+            ignore_unlisted_apps: true,
+            ..Config::default()
+        };
+        assert!(config.should_record(&text, Some("editor.desktop")));
+        assert!(!config.should_record(&text, Some("browser.desktop")));
+        assert!(!config.should_record(&text, Some("")), "an unknown app isn't listed");
+        assert!(config.should_record(&text, None), "laccy-wayland never knows the app");
+
+        let config = Config { ignore_unlisted_apps: false, ..config };
+        assert!(!config.should_record(&text, Some("editor.desktop")));
+        assert!(config.should_record(&text, Some("browser.desktop")));
+        assert!(config.should_record(&text, None));
+    }
+
+    #[test]
+    fn ignores_unlisted_apps_only_if_the_schema_has_the_key() {
+        let settings = test_settings();
+        assert!(!ignores_unlisted_apps(&settings));
+        settings.set_boolean(IGNORE_UNLISTED_APPS_KEY, true).unwrap();
+        assert!(ignores_unlisted_apps(&settings));
     }
 
     #[test]
@@ -391,16 +436,16 @@ mod tests {
         let image = Content::Image { mime_type: "image/png".to_owned(), data: b"\x89PNG\r\n\x1a\n".to_vec() };
 
         let config = Config { record_text: false, ..Config::default() };
-        assert!(!config.should_record(&text, ""));
-        assert!(config.should_record(&files, "") && config.should_record(&image, ""));
+        assert!(!config.should_record(&text, Some("")));
+        assert!(config.should_record(&files, Some("")) && config.should_record(&image, Some("")));
 
         let config = Config { record_files: false, ..Config::default() };
-        assert!(!config.should_record(&files, ""));
-        assert!(config.should_record(&text, "") && config.should_record(&image, ""));
+        assert!(!config.should_record(&files, Some("")));
+        assert!(config.should_record(&text, Some("")) && config.should_record(&image, Some("")));
 
         let config = Config { record_images: false, ..Config::default() };
-        assert!(!config.should_record(&image, ""));
-        assert!(config.should_record(&text, "") && config.should_record(&files, ""));
+        assert!(!config.should_record(&image, Some("")));
+        assert!(config.should_record(&text, Some("")) && config.should_record(&files, Some("")));
     }
 
     #[test]
@@ -411,15 +456,15 @@ mod tests {
         };
         let text = |text: &str| Content::Text(text.to_owned());
 
-        assert!(!config.should_record(&text("sk-abc123"), ""));
+        assert!(!config.should_record(&text("sk-abc123"), Some("")));
         // `^` and `$` match at the ends of the whole text only.
-        assert!(config.should_record(&text("key:\nsk-abc123\n"), ""));
-        assert!(!config.should_record(&text("my SECRET note"), ""));
+        assert!(config.should_record(&text("key:\nsk-abc123\n"), Some("")));
+        assert!(!config.should_record(&text("my SECRET note"), Some("")));
         // Patterns are case-sensitive without (?i); the invalid one matches nothing.
-        assert!(config.should_record(&text("SK-ABC123"), ""));
-        assert!(config.should_record(&text("(unclosed"), ""));
+        assert!(config.should_record(&text("SK-ABC123"), Some("")));
+        assert!(config.should_record(&text("(unclosed"), Some("")));
         // Files match by their paths.
-        assert!(!config.should_record(&Content::Files(vec!["file:///home/me/Secret%20Plans.txt".to_owned()]), ""));
+        assert!(!config.should_record(&Content::Files(vec!["file:///home/me/Secret%20Plans.txt".to_owned()]), Some("")));
     }
 
     #[test]

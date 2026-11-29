@@ -94,7 +94,8 @@ fn register(connection: &gio::DBusConnection, history: Rc<RefCell<History>>, set
     let registration = connection
         .register_object(DAEMON_OBJECT_PATH, &interface)
         .method_call(move |connection, sender, _, _, method, params, invocation| {
-            if !is_from_shell(&connection, &shell, sender) && !is_from_adapter(&connection, &adapter, sender) {
+            let from_shell = is_from_shell(&connection, &shell, sender);
+            if !from_shell && !is_from_adapter(&connection, &adapter, sender) {
                 eprintln!(
                     "laccyd: refused {method} from {}, which is neither GNOME Shell nor {WAYLAND_BINARY}",
                     sender.unwrap_or("?")
@@ -139,7 +140,10 @@ fn register(connection: &gio::DBusConnection, history: Rc<RefCell<History>>, set
                 return;
             };
             let config = settings.as_ref().map_or_else(Config::default, Config::from_settings);
-            if !config.should_record(&content, &source_app) {
+            // laccy-wayland never knows which app copied, so the app rules only
+            // apply to the extension's copies. Otherwise an allow-list set on
+            // GNOME would stop all recording in another session of the account.
+            if !config.should_record(&content, from_shell.then_some(source_app.as_str())) {
                 invocation.return_value(None);
                 return;
             }
