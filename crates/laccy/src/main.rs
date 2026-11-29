@@ -37,12 +37,23 @@ fn main() -> glib::ExitCode {
         "Open the preferences window",
         None,
     );
+    // The GNOME Shell extension sends further presses of its shortcut here,
+    // over D-Bus, instead of launching laccy again.
+    let shortcut = gio::SimpleAction::new("shortcut", None);
+    shortcut.connect_activate(glib::clone!(
+        #[weak]
+        app,
+        move |_, _| {
+            popup::shortcut_again(&app);
+        }
+    ));
+    app.add_action(&shortcut);
     // Every launch ends up here in the running instance, including the shortcut's.
     app.connect_command_line(|app, command_line| {
         if command_line.options_dict().contains("preferences") {
             preferences::present(app, None);
         } else {
-            popup::toggle(app);
+            popup::shortcut(app);
         }
         glib::ExitCode::SUCCESS
     });

@@ -345,7 +345,7 @@ Niri (`~/.config/niri/config.kdl`; its default config already uses
 spawn-at-startup "laccy-wayland"
 
 binds {
-    Mod+Shift+C hotkey-overlay-title="Clipboard History: laccy" { spawn "laccy"; }
+    Mod+Shift+C repeat=false hotkey-overlay-title="Clipboard History: laccy" { spawn "laccy"; }
 }
 
 window-rule {
@@ -357,6 +357,8 @@ window-rule {
 Niri starts programs with the `PATH` of the systemd user manager, which
 usually leaves out `~/.local/bin`. After `scripts/install-dev.sh`, write
 the full paths there, such as `"/home/you/.local/bin/laccy-wayland"`.
+`repeat=false` matters for [cycling](#keyboard-shortcuts): Niri repeats
+held binds by default, which would race down the list.
 
 To open the popup at the mouse pointer instead of the middle of the screen,
 let the compositor place it (Laccy can't place its own window on Wayland;
@@ -396,6 +398,7 @@ Differences from GNOME:
 | Keys | Action |
 |---|---|
 | Your shortcut (none by default) | Open or close Laccy |
+| Your shortcut again, its modifiers still held | Select the next item; letting go picks it |
 | Type anything | Search |
 | ↑ / ↓ | Move the selection |
 | Enter / click | Copy the item (and paste it, if Paste Automatically is on) |
@@ -412,6 +415,15 @@ Differences from GNOME:
 | Ctrl+, | Open preferences |
 | Esc | Close |
 | Ctrl+Q | Quit (also stops offering formatted text picked earlier) |
+
+**Cycling:** keep the shortcut's modifier keys held after it opens Laccy,
+like Super in Super+V, and press its last key again to select the next
+item, then the next. Letting go of the modifiers picks the selected item,
+like Enter. So Super+V, V, then letting go copies (or pastes) the copy
+before your latest one. Laccy opens with the newest unpinned item selected,
+below any pinned items; cycling goes down the list, past pinned items
+listed at the bottom, then starts over at the top. Pressing the shortcut
+after letting go closes Laccy, as before.
 
 Each pinned item gets its own key: the first free one of
 B D E F G H I J K L M N O P R S T U W, in that order. Unpinning frees the key
