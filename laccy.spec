@@ -9,7 +9,7 @@
 %global debug_package %{nil}
 
 Name:           laccy
-Version:        0.1.6
+Version:        0.1.7
 Release:        1%{?dist}
 Summary:        Lightweight, keyboard-first clipboard manager for GNOME
 
@@ -110,6 +110,14 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.mlkonrad.La
 %{_datadir}/gnome-shell/extensions/%{uuid}/
 
 %changelog
+* Sun Nov 29 2026 Marlon Konrad <mlkonrad@users.noreply.github.com> - 0.1.7-1
+- Press the shortcut again with its modifiers held to select the next item; letting go picks it
+- The popup opens on the newest unpinned item, with pinned items above it in view
+- A line separates pinned items from the others
+- The popup is as tall as its items need, up to 800 pixels
+- New Ignore All Apps Except Listed setting on GNOME
+- Preferences shows the history's size on disk, and the file shrinks when items are deleted
+
 * Fri Nov 27 2026 Marlon Konrad <mlkonrad@users.noreply.github.com> - 0.1.6-1
 - Add a Popup Position setting on GNOME: automatic, at the mouse pointer or screen center
 - The popup's About row opens the About tab of Preferences
