@@ -7,6 +7,11 @@
 #   scripts/build-ppa-source.sh --in-ubuntu # already in Ubuntu 26.04 (CI):
 #                                           # run the Ubuntu steps directly
 #
+# Set UBUNTU_MIRROR (e.g. http://azure.archive.ubuntu.com/ubuntu) to have the
+# containers fetch packages from that mirror instead of archive.ubuntu.com
+# and security.ubuntu.com. The Packages workflow does this, because GitHub's
+# runners sometimes can't reach Canonical's servers.
+#
 # If packaging/debian/changelog has no entry for this version, the source
 # package gets a "New upstream release" entry <version>-1~ppa1, so a release
 # needs no packaging change. Add an entry by hand for anything else, such as
@@ -25,6 +30,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 image=docker.io/library/ubuntu:26.04
 test_image=localhost/laccy-ppa-build:26.04
+# Runs in the containers, before the first apt-get update.
+use_mirror='[ -z "${UBUNTU_MIRROR:-}" ] || sed -i -E "s#http://(archive|security)[.]ubuntu[.]com/ubuntu/?#${UBUNTU_MIRROR%/}/#" /etc/apt/sources.list.d/ubuntu.sources'
 
 test_build=false
 in_ubuntu=false
@@ -112,7 +119,8 @@ echo "Building the source package"
 if $in_ubuntu; then
     (cd "$work" && dpkg-buildpackage -S -sa -d -us -uc)
 else
-    podman run --rm -v "$out:/build:z" -w "/build/laccy-$version" "$image" bash -euc '
+    podman run --rm -v "$out:/build:z" -w "/build/laccy-$version" -e UBUNTU_MIRROR \
+        "$image" bash -euc "$use_mirror"'
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq
         apt-get install -qq -y --no-install-recommends dpkg-dev debhelper >/dev/null
@@ -123,10 +131,12 @@ fi
 if $test_build; then
     if ! podman image exists "$test_image"; then
         echo "Making $test_image with the build dependencies"
-        podman build -t "$test_image" -f - "$root/packaging/debian" <<EOF
+        podman build -t "$test_image" --build-arg UBUNTU_MIRROR="${UBUNTU_MIRROR:-}" \
+            -f - "$root/packaging/debian" <<EOF
 FROM $image
+ARG UBUNTU_MIRROR
 COPY control /tmp/control
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -qq -y \
+RUN $use_mirror && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -qq -y \
     --no-install-recommends dpkg-dev devscripts equivs lintian && \
     mk-build-deps -i -r -t 'apt-get -y --no-install-recommends' /tmp/control && \
     rm -rf /var/lib/apt/lists/*

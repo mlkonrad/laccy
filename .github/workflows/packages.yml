@@ -79,3 +79,7 @@ jobs:
 
       - name: Test
         run: ${{ matrix.run }}
+        # The Ubuntu test's apt uses Azure's mirror, next to the runners:
+        # archive.ubuntu.com isn't always reachable from them.
+        env:
+          UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu
