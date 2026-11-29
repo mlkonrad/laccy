@@ -6,7 +6,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use laccy_core::config::{Config, Highlight};
-use laccy_core::history::{Content, Format, History, Item, Kind};
+use laccy_core::history::{Content, Format, History, Item, Kind, PinPosition};
 use laccy_core::{
     DAEMON_BUS_NAME, DAEMON_INTERFACE, DAEMON_OBJECT_PATH, HISTORY_CHANGED_SIGNAL, PICKED_MIME_TYPE,
     THUMBNAIL_SCALE, files, search,
@@ -57,6 +57,9 @@ pub struct Popup {
     /// Clear, Preferences..., About and Quit below the list.
     footer: gtk::ListBox,
     store: gio::ListStore,
+    /// Splits `store` into pinned and unpinned items, which a line separates.
+    /// It never reorders them, as `store` already lists each kind together.
+    sections: gtk::SortListModel,
     selection: gtk::SingleSelection,
     /// Shared with the rows, which load image thumbnails as they're shown.
     history: Rc<History>,
@@ -170,7 +173,8 @@ impl Popup {
 
     fn build(app: &adw::Application, history: Rc<History>, config: Config) -> Self {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
-        let selection = gtk::SingleSelection::new(Some(store.clone()));
+        let sections = gtk::SortListModel::new(Some(store.clone()), None::<gtk::Sorter>);
+        let selection = gtk::SingleSelection::new(Some(sections.clone()));
         let rows = Rc::new(RowState {
             history: Rc::clone(&history),
             config: config.clone(),
@@ -182,7 +186,18 @@ impl Popup {
         });
         let list = gtk::ListView::new(Some(selection.clone()), Some(row_factory(Rc::clone(&rows))));
         list.set_single_click_activate(true);
+        list.set_header_factory(Some(&separator_factory()));
         list.add_css_class("navigation-sidebar");
+        list.add_css_class("laccy-history");
+        // The sidebar style spaces section headers like titles; here they're
+        // only a line, and the first one is empty.
+        let css = gtk::CssProvider::new();
+        css.load_from_string("listview.laccy-history > header { padding: 0; margin: 0; min-height: 0; }");
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().expect("GTK is initialized"),
+            &css,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
 
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -250,6 +265,7 @@ impl Popup {
             list,
             footer,
             store,
+            sections,
             selection,
             history,
             rows,
@@ -544,6 +560,13 @@ impl Popup {
                 .take(NUMBERED_ITEMS)
                 .collect(),
         );
+        // Search results are listed best first, pinned or not, so only the
+        // full list is split; the sort is stable, so it moves nothing.
+        let split = query.is_empty() && {
+            let pinned = |object: &glib::BoxedAnyObject| object.borrow::<Item>().pinned;
+            objects.iter().any(pinned) && !objects.iter().all(pinned)
+        };
+        self.sections.set_section_sorter(split.then(|| pin_sorter(self.config.pin_to)).as_ref());
         self.store.splice(0, self.store.n_items(), &matches);
         self.rows.refresh_rows();
 
@@ -1544,6 +1567,45 @@ fn named_child<T: IsA<gtk::Widget>>(row: &gtk::Widget, name: &str) -> T {
         child = widget.next_sibling();
     }
     panic!("row has no {name}");
+}
+
+/// Sorts pinned items before or after the others, as `pin_to` lists them.
+fn pin_sorter(pin_to: PinPosition) -> gtk::CustomSorter {
+    gtk::CustomSorter::new(move |a, b| {
+        let pinned = |object: &glib::Object| {
+            object.downcast_ref::<glib::BoxedAnyObject>().is_some_and(|object| object.borrow::<Item>().pinned)
+        };
+        let (a, b) = (pinned(a), pinned(b));
+        let order = match pin_to {
+            PinPosition::Top => b.cmp(&a),
+            PinPosition::Bottom => a.cmp(&b),
+        };
+        order.into()
+    })
+}
+
+/// A line above every section of the list but the first: between the pinned
+/// items and the others.
+fn separator_factory() -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, header| {
+        let header = header.downcast_ref::<gtk::ListHeader>().expect("header factory creates headers");
+        let separator = gtk::Separator::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .margin_top(4)
+            .margin_bottom(4)
+            .margin_start(6)
+            .margin_end(6)
+            .build();
+        header.set_child(Some(&separator));
+    });
+    factory.connect_bind(|_, header| {
+        let header = header.downcast_ref::<gtk::ListHeader>().expect("header factory creates headers");
+        if let Some(separator) = header.child() {
+            separator.set_visible(header.start() > 0);
+        }
+    });
+    factory
 }
 
 fn row_factory(state: Rc<RowState>) -> gtk::SignalListItemFactory {

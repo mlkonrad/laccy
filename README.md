@@ -504,7 +504,7 @@ History:
 - **History Size:** unpinned items to keep (200 by default). Lowering it below the number of items you have deletes nothing by itself: the history stops growing, and Preferences shows how many items are over the limit, with a button that asks before deleting them.
 - **Size on Disk:** how much space the history file takes. Deleting items frees space inside the file for new copies, but doesn't make the file smaller.
 - **Sort By:** Last Copied, First Copied or Number of Copies (Last Copied by default), for items that aren't pinned.
-- **Pinned Items Go To:** list pinned items at the Top or the Bottom, in the order you pinned them (Top by default).
+- **Pinned Items Go To:** list pinned items at the Top or the Bottom, in the order you pinned them, with a line between them and the other items (Top by default). Search results are listed best match first, pinned or not, without the line.
 - **Save:** Text, Images and Files, the kinds of copies that are recorded (all on by default).
 
 History, Privacy:
