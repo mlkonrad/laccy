@@ -453,6 +453,10 @@ Ctrl+Space, or by itself once the selection rests for 1.5 seconds; after
 you close it, it waits for Ctrl+Space until the popup opens again. The
 popup widens to the right while it's open.
 
+The popup is as tall as its items need, from about three rows up to
+540 pixels, and grows or shrinks as copies come in, items are deleted or a
+search narrows the list. Longer lists scroll.
+
 ## Top bar icon
 
 | Click | Action |
@@ -480,7 +484,7 @@ General:
 
 Appearance, Popup (GNOME only):
 
-- **Position:** where the popup opens. Automatic leaves it where GNOME puts new windows; At Mouse Pointer opens it with its top-left corner at the pointer; Screen Center centers it on the screen the pointer is on. Near a screen edge it's moved so it stays fully visible, also when the preview widens it (Automatic by default).
+- **Position:** where the popup opens. Automatic leaves it where GNOME puts new windows; At Mouse Pointer opens it with its top-left corner at the pointer; Screen Center centers it on the screen the pointer is on. Near a screen edge it's moved so it stays fully visible, also when the preview widens it. Once open, it keeps its top-left corner while it grows or shrinks (Automatic by default).
 
 Appearance, List:
 
