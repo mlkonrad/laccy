@@ -385,6 +385,7 @@ fn appearance_page(settings: &gio::Settings) -> adw::PreferencesPage {
     preview_group.add(&automatic_row);
     let delay_row = adw::SpinRow::with_range(200.0, 100_000.0, 100.0);
     keep_value_when_blank(&delay_row);
+    skip_input_method(&delay_row);
     delay_row.set_title("Delay");
     delay_row.set_subtitle("In milliseconds");
     settings.bind(PREVIEW_DELAY_KEY, &delay_row, "value").build();
@@ -401,6 +402,7 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
     let list_group = adw::PreferencesGroup::new();
     let size_row = adw::SpinRow::with_range(1.0, 10_000.0, 10.0);
     keep_value_when_blank(&size_row);
+    skip_input_method(&size_row);
     size_row.set_title("History Size");
     size_row.set_subtitle("Pinned items come on top of this");
     settings.bind(HISTORY_SIZE_KEY, &size_row, "value").build();
@@ -1123,6 +1125,20 @@ fn app_icon(icon: Option<gio::Icon>) -> gtk::Image {
 /// tab and closing the window set History Size to 1.
 fn keep_value_when_blank(row: &adw::SpinRow) {
     row.connect_input(|row| row.text().trim().is_empty().then(|| Ok(row.value())));
+}
+
+/// Makes `row` type with GTK's own input method instead of the desktop's.
+/// ibus on Niri sends an empty preedit when a field gets focus, and GTK
+/// replaces the selected text with it, so the field went blank (ibus issue
+/// 2985). A number needs no input method.
+fn skip_input_method(row: &adw::SpinRow) {
+    let mut editable = row.clone().upcast::<gtk::Editable>();
+    while let Some(delegate) = editable.delegate() {
+        editable = delegate;
+    }
+    if let Some(text) = editable.downcast_ref::<gtk::Text>() {
+        text.set_property("im-module", "gtk-im-context-simple");
+    }
 }
 
 /// A combo row for a string setting whose values are the names in `choices`,
