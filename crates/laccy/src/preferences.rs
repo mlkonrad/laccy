@@ -404,6 +404,7 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
     settings.bind(HISTORY_SIZE_KEY, &size_row, "value").build();
     list_group.add(&size_row);
     list_group.add(&over_size_row(settings));
+    list_group.add(&disk_size_row());
 
     let sort_row = choice_row(
         settings,
@@ -491,6 +492,24 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
     page.add(&privacy_group);
 
     page
+}
+
+/// How much space the history file takes, refreshed whenever the page is
+/// shown, since copies made meanwhile change it.
+fn disk_size_row() -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title("Size on Disk")
+        .subtitle("Deleting frees space for new copies but doesn't shrink the file")
+        .build();
+    let label = gtk::Label::new(None);
+    label.add_css_class("dim-label");
+    row.add_suffix(&label);
+    let update = move |_: &adw::ActionRow| {
+        label.set_text(&glib::format_size(laccy_core::history::disk_size(&laccy_core::history_path())));
+    };
+    update(&row);
+    row.connect_map(update);
+    row
 }
 
 /// Shown while the history holds more unpinned items than History Size: the

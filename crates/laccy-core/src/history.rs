@@ -550,6 +550,23 @@ impl History {
     }
 }
 
+/// The suffixes of the database file and of the log and index SQLite keeps next to it.
+const FILE_SUFFIXES: [&str; 3] = ["", "-wal", "-shm"];
+
+/// Bytes the history at `path` takes on disk, log and index included. Deleted
+/// items leave free space in the file that new copies reuse, so it doesn't
+/// shrink when items are deleted.
+pub fn disk_size(path: &Path) -> u64 {
+    FILE_SUFFIXES
+        .iter()
+        .map(|suffix| {
+            let mut file = path.as_os_str().to_owned();
+            file.push(suffix);
+            std::fs::metadata(file).map_or(0, |metadata| metadata.len())
+        })
+        .sum()
+}
+
 /// Copies can hold passwords and other secrets, but with the usual umask the
 /// directory would be created 0755 and the files 0644, readable by every
 /// account on the computer unless the home directory happens to be closed.
@@ -566,7 +583,7 @@ fn make_private(path: &Path) -> std::io::Result<()> {
     }
     // Created here, not by SQLite, so it never exists with a wider mode.
     OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
-    for suffix in ["", "-wal", "-shm"] {
+    for suffix in FILE_SUFFIXES {
         let mut file = path.as_os_str().to_owned();
         file.push(suffix);
         match std::fs::set_permissions(&file, Permissions::from_mode(0o600)) {
@@ -1020,6 +1037,19 @@ mod tests {
         for suffix in ["db", "db-wal", "db-shm"] {
             assert_eq!(mode(&path.with_extension(suffix)), 0o600, "{suffix}");
         }
+        drop(history);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn disk_size_counts_the_database_and_its_log() {
+        let (dir, path) = temp_db("disk-size");
+        assert_eq!(disk_size(&path), 0);
+        let mut history = History::open(&path).unwrap();
+        history.add(&text(&"x".repeat(100_000)), None, 10).unwrap();
+        let file_len = |suffix: &str| std::fs::metadata(path.with_extension(suffix)).map_or(0, |m| m.len());
+        assert!(disk_size(&path) > 100_000);
+        assert_eq!(disk_size(&path), file_len("db") + file_len("db-wal") + file_len("db-shm"));
         drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
