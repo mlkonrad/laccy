@@ -497,10 +497,7 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
 /// How much space the history file takes, refreshed whenever the page is
 /// shown, since copies made meanwhile change it.
 fn disk_size_row() -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .title("Size on Disk")
-        .subtitle("Deleting frees space for new copies but doesn't shrink the file")
-        .build();
+    let row = adw::ActionRow::builder().title("Size on Disk").build();
     let label = gtk::Label::new(None);
     label.add_css_class("dim-label");
     row.add_suffix(&label);

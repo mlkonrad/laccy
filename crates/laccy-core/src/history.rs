@@ -203,6 +203,9 @@ pub struct History {
 
 /// Bytes the write-ahead log file is cut back to whenever it restarts.
 const WAL_SIZE_LIMIT: i64 = 1024 * 1024;
+/// Free space in the file that copying lets build up before giving it back,
+/// see [`release_free_space`].
+const FREE_SPACE_KEPT: i64 = 1024 * 1024;
 
 impl History {
     /// Opens the history at its default location, creating the directory if
@@ -234,6 +237,10 @@ impl History {
         // big for as long as the daemon runs. This truncates it back to 1 MiB
         // when the log restarts. Per connection too.
         conn.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT)?;
+        // Lets deleted items' space be given back to the file system, see
+        // `release_free_space`. Only takes effect in a new file; older ones
+        // are converted by the VACUUM below.
+        conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Read inside the transaction, so the daemon and the popup can't both migrate.
         let version: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -253,16 +260,18 @@ impl History {
         if version < 5 {
             tx.execute_batch(MIGRATION_V5)?;
         }
-        // Not a numbered migration: the version 6 step below sets user_version
+        // Not a numbered migration: the version 7 step below sets user_version
         // after this transaction. Older builds ignore the table.
         tx.execute_batch(KEPT_SIZE_TABLE)?;
         tx.commit()?;
-        if version < 6 {
-            // Files from before secure_delete keep deleted and replaced items in
-            // their free space. Rewriting the file once drops them. VACUUM can't
-            // run in a transaction, so if another process is busy it's retried
-            // on the next open; a second run by a racing process is harmless.
-            match conn.execute_batch("VACUUM; PRAGMA user_version = 6;") {
+        if version < 7 {
+            // Rewriting the file once switches files from before version 7 to
+            // the auto_vacuum mode set above, and drops deleted and replaced
+            // items kept in the free space of files from before secure_delete
+            // (version 6). VACUUM can't run in a transaction, so if another
+            // process is busy it's retried on the next open; a second run by a
+            // racing process is harmless.
+            match conn.execute_batch("VACUUM; PRAGMA user_version = 7;") {
                 // VACUUM copies the whole file into the log; empty it right away.
                 Ok(()) => conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?,
                 Err(err) => eprintln!("laccy: cannot compact the history yet: {err}"),
@@ -316,6 +325,8 @@ impl History {
         let kept = kept_size(&tx, size_param(history_size), unpinned_before)?;
         delete_beyond(&tx, kept)?;
         tx.commit()?;
+        // The next copies would reuse a little free space anyway.
+        release_free_space(&self.conn, FREE_SPACE_KEPT)?;
         Ok(id)
     }
 
@@ -332,6 +343,7 @@ impl History {
         let removed = delete_beyond(&tx, size)?;
         store_kept_size(&tx, size)?;
         tx.commit()?;
+        release_free_space(&self.conn, 0)?;
         // As in `clear`: drop the log's copies of the removed items.
         self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(removed)
@@ -532,6 +544,9 @@ impl History {
 
     pub fn delete(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+        release_free_space(&self.conn, 0)?;
+        // As in `clear`: drop the log's copy of the item, and let the file shrink.
+        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 
@@ -542,6 +557,7 @@ impl History {
         } else {
             self.conn.execute("DELETE FROM items WHERE pinned_at IS NULL", [])?
         };
+        release_free_space(&self.conn, 0)?;
         // The write-ahead log still holds the pages as they were before. Moving
         // them into the file and emptying the log drops those copies; another
         // process reading at that moment only delays it to a later checkpoint.
@@ -553,9 +569,7 @@ impl History {
 /// The suffixes of the database file and of the log and index SQLite keeps next to it.
 const FILE_SUFFIXES: [&str; 3] = ["", "-wal", "-shm"];
 
-/// Bytes the history at `path` takes on disk, log and index included. Deleted
-/// items leave free space in the file that new copies reuse, so it doesn't
-/// shrink when items are deleted.
+/// Bytes the history at `path` takes on disk, log and index included.
 pub fn disk_size(path: &Path) -> u64 {
     FILE_SUFFIXES
         .iter()
@@ -565,6 +579,23 @@ pub fn disk_size(path: &Path) -> u64 {
             std::fs::metadata(file).map_or(0, |metadata| metadata.len())
         })
         .sum()
+}
+
+/// Gives the file's free space back to the file system once it's more than
+/// `kept` bytes, so the file shrinks after items are deleted. Deleting leaves
+/// the space inside the file otherwise, which only new copies would reuse.
+/// The file gets smaller once the moved pages are checkpointed from the
+/// write-ahead log. Cheap: it only moves the pages past the free ones.
+fn release_free_space(conn: &Connection, kept: i64) -> Result<()> {
+    let free: i64 = conn.pragma_query_value(None, "freelist_count", |row| row.get(0))?;
+    let page_size: i64 = conn.pragma_query_value(None, "page_size", |row| row.get(0))?;
+    if free > 0 && free * page_size > kept {
+        // It frees a page per step, so it's stepped to the end.
+        let mut statement = conn.prepare("PRAGMA incremental_vacuum")?;
+        let mut rows = statement.query([])?;
+        while rows.next()?.is_some() {}
+    }
+    Ok(())
 }
 
 /// Copies can hold passwords and other secrets, but with the usual umask the
@@ -1012,7 +1043,10 @@ mod tests {
         assert_eq!(wal_len(&path), 0, "the VACUUM's copy should leave the log");
         drop(history);
         assert!(!contains(b"leftover-7e1b"));
-        assert_eq!(texts(&History::open(&path).unwrap()), ["kept"]);
+        let history = History::open(&path).unwrap();
+        assert_eq!(texts(&history), ["kept"]);
+        let mode: i64 = history.conn.pragma_query_value(None, "auto_vacuum", |row| row.get(0)).unwrap();
+        assert_eq!(mode, 2, "the file should now give deleted items' space back");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1037,6 +1071,32 @@ mod tests {
         for suffix in ["db", "db-wal", "db-shm"] {
             assert_eq!(mode(&path.with_extension(suffix)), 0o600, "{suffix}");
         }
+        drop(history);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn deleting_shrinks_the_file() {
+        let (dir, path) = temp_db("shrink");
+        let mut history = History::open(&path).unwrap();
+        let big = |n: usize| text(&format!("{n}{}", "x".repeat(200_000)));
+        for n in 0..20 {
+            history.add(&big(n), None, 100).unwrap();
+        }
+        history.set_pinned(history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[0].id, true).unwrap();
+        let full = disk_size(&path);
+        assert!(full > 4_000_000, "{full}");
+
+        // Copying lets up to FREE_SPACE_KEPT build up before giving it back.
+        history.add(&big(20), None, 18).unwrap();
+        assert!(disk_size(&path) > full - 2 * FREE_SPACE_KEPT as u64);
+
+        history.delete(history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[1].id).unwrap();
+        history.clear(false).unwrap();
+        // One pinned item of 200 KB is left, plus the log's 1 MiB limit at most.
+        let cleared = disk_size(&path);
+        assert!(cleared < 1_500_000, "{cleared}");
+        assert_eq!(history.items(SortOrder::LastCopied, PinPosition::Top).unwrap().len(), 1);
         drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
