@@ -14,6 +14,12 @@
 #                                        laccy.changes has the history, and
 #                                        its tarballs are reused if they are
 #                                        for this version
+#   scripts/build-obs-source.sh --local --test
+#                                        build this checkout instead of the
+#                                        release, to try a change before
+#                                        tagging; the files go to
+#                                        target/obs-local/ and are not for
+#                                        uploading
 #
 # Uploading is left to you (see the end of this script's output), or to
 # .github/workflows/obs.yml for releases.
@@ -24,10 +30,12 @@ image=registry.opensuse.org/opensuse/tumbleweed:latest
 test_image=localhost/laccy-obs-build:tumbleweed
 
 test_build=false
+local_build=false
 checkout=
 while (($#)); do
     case $1 in
         --test) test_build=true ;;
+        --local) local_build=true ;;
         --obs-checkout)
             [[ $# -ge 2 && -d $2 ]] || { echo "--obs-checkout needs a directory" >&2; exit 1; }
             checkout=$(cd "$2" && pwd); shift ;;
@@ -38,13 +46,28 @@ done
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n1)
 tag=v$version
-git -C "$root" rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
-    { echo "No tag $tag; release first." >&2; exit 1; }
-
 out=$root/target/obs
+tarball_time() { git -C "$root" log -1 --format=%ct "$tag"; }
+if $local_build; then
+    $test_build || { echo "--local is only for --test." >&2; exit 1; }
+    [[ -z $checkout ]] || { echo "--local can't be used with --obs-checkout." >&2; exit 1; }
+    out=$root/target/obs-local
+    tarball_time() { git -C "$root" log -1 --format=%ct HEAD; }
+    rm -rf "$out"
+else
+    git -C "$root" rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
+        { echo "No tag $tag; release first." >&2; exit 1; }
+fi
+
 mkdir -p "$out"
 tarball=$out/laccy-$version.tar.gz
 vendor=$out/vendor.tar.xz
+
+if $local_build; then
+    echo "Packing this checkout as $(basename "$tarball")"
+    tar -C "$root" --exclude=./target --exclude=./.git \
+        --transform="s|^\./|laccy-$version/|" -czf "$tarball" .
+fi
 
 # Reuse the tarballs OBS already has for this version: the crates tarball
 # isn't byte-for-byte reproducible across cargo versions, and a new one
@@ -72,8 +95,7 @@ if [[ ! -f $vendor || $(cat "$vendor.version" 2>/dev/null) != "$version" ]]; the
     trap 'rm -rf "$tmp"' EXIT
     tar -C "$tmp" -xzf "$tarball"
     (cd "$tmp/laccy-$version" && cargo vendor --locked --versioned-dirs vendor >/dev/null)
-    tag_time=$(git -C "$root" log -1 --format=%ct "$tag")
-    tar -C "$tmp/laccy-$version" --sort=name --mtime="@$tag_time" \
+    tar -C "$tmp/laccy-$version" --sort=name --mtime="@$(tarball_time)" \
         --owner=0 --group=0 --numeric-owner -cJf "$vendor" vendor
     echo "$version" >"$vendor.version"
     rm -rf "$tmp"
@@ -90,7 +112,7 @@ changes=$root/packaging/opensuse/laccy.changes
 if grep -q "version $version:\$\|Update to $version:\$" "$changes"; then
     cp "$changes" "$out/laccy.changes"
 else
-    tag_time=$(git -C "$root" log -1 --format=%ct "$tag")
+    tag_time=$(tarball_time)
     trailer=$(sed -n '2s/^.* - \(.*>\)$/\1/p' "$changes")
     {
         echo "-------------------------------------------------------------------"
@@ -126,6 +148,8 @@ EOF
     '
     echo "Test RPMs in $out/test"
 fi
+
+$local_build && exit 0
 
 cat <<EOF
 

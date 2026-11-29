@@ -1,0 +1,81 @@
+# Builds and tests the distro packages when something they depend on
+# changes, so a packaging mistake shows up before a release rather than in
+# COPR, Launchpad, OBS or the AUR. Each test runs in that distro's own
+# container, with the same scripts as on a developer machine. Nothing is
+# uploaded and no secrets are used.
+#
+# Arch, openSUSE and NixOS build this checkout. The Ubuntu test builds the
+# last release's sources with this checkout's packaging/debian, because
+# Launchpad keeps the tarballs it has seen (see build-ppa-source.sh).
+# Fedora isn't here: Packit builds it in COPR for each release.
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - laccy.spec
+      - flake.nix
+      - flake.lock
+      - packaging/**
+      - scripts/build-obs-source.sh
+      - scripts/build-ppa-source.sh
+      - scripts/test-arch-package.sh
+      - scripts/test-nix-flake.sh
+      - .github/workflows/packages.yml
+  pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - laccy.spec
+      - flake.nix
+      - flake.lock
+      - packaging/**
+      - scripts/build-obs-source.sh
+      - scripts/build-ppa-source.sh
+      - scripts/test-arch-package.sh
+      - scripts/test-nix-flake.sh
+      - .github/workflows/packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Arch Linux
+            run: scripts/test-arch-package.sh --local
+          - name: openSUSE Tumbleweed
+            run: scripts/build-obs-source.sh --local --test
+          - name: Ubuntu 26.04
+            run: scripts/build-ppa-source.sh --test
+          - name: NixOS
+            run: scripts/test-nix-flake.sh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The Ubuntu test needs the release tags.
+          fetch-depth: 0
+
+      # Ubuntu's AppArmor stops unprivileged user namespaces, which rootless
+      # podman and the bwrap sandbox in the thumbnail tests need.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Test
+        run: ${{ matrix.run }}
