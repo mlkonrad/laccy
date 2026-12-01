@@ -9,7 +9,7 @@
 %global debug_package %{nil}
 
 Name:           laccy
-Version:        0.1.8
+Version:        0.1.9
 Release:        1%{?dist}
 Summary:        Lightweight, keyboard-first clipboard manager for GNOME
 
@@ -110,6 +110,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.mlkonrad.La
 %{_datadir}/gnome-shell/extensions/%{uuid}/
 
 %changelog
+* Tue Dec 01 2026 Marlon Konrad <mlkonrad@users.noreply.github.com> - 0.1.9-1
+- More compact popup: rows sit closer together, so more items fit on screen
+
 * Sun Nov 29 2026 Marlon Konrad <mlkonrad@users.noreply.github.com> - 0.1.8-1
 - Fix History Size dropping to 1 after opening Preferences on Niri and other compositors with IBus
 - History Size and the preview delay keep their value when their field is left blank
