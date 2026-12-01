@@ -249,9 +249,14 @@ impl Popup {
         list.add_css_class("navigation-sidebar");
         list.add_css_class("laccy-history");
         // The sidebar style spaces section headers like titles; here they're
-        // only a line, and the first one is empty.
+        // only a line, and the first one is empty. Its rows are 36 px tall with
+        // a gap below; the history and the footer pack them closer, about one
+        // line each.
         let css = gtk::CssProvider::new();
-        css.load_from_string("listview.laccy-history > header { padding: 0; margin: 0; min-height: 0; }");
+        css.load_from_string(
+            "listview.laccy-history > header { padding: 0; margin: 0; min-height: 0; }\n\
+             listview.laccy-history > row, list.laccy-footer > row { min-height: 26px; margin-bottom: 0; padding: 0 6px; }",
+        );
         gtk::style_context_add_provider_for_display(
             &gdk::Display::default().expect("GTK is initialized"),
             &css,
@@ -1455,6 +1460,7 @@ fn footer() -> gtk::ListBox {
     let footer = gtk::ListBox::new();
     footer.set_selection_mode(gtk::SelectionMode::None);
     footer.add_css_class("navigation-sidebar");
+    footer.add_css_class("laccy-footer");
     for (name, title, shortcut) in [
         ("clear", "Clear", "Ctrl+Shift+Delete"),
         ("preferences", "Preferences…", "Ctrl+,"),
@@ -1788,8 +1794,6 @@ fn row_factory(state: Rc<RowState>) -> gtk::SignalListItemFactory {
         shortcut.add_css_class("numeric");
 
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        row.set_margin_top(2);
-        row.set_margin_bottom(2);
         for child in [pin.upcast_ref::<gtk::Widget>(), app_icon.upcast_ref(), icon.upcast_ref(), thumbnail.upcast_ref(), swatch.upcast_ref(), label.upcast_ref(), shortcut.upcast_ref()] {
             row.append(child);
         }
