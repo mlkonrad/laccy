@@ -582,8 +582,9 @@ journalctl --user -f -o cat /usr/bin/gnome-shell   # extension logs
 
 ## Status
 
-Early scaffold. It records and pastes text, images and files on GNOME 50 and 51 (Wayland),
+Early but usable. It records and pastes text, images and files on GNOME 50 and 51 (Wayland),
 and experimentally on [Sway, Hyprland, Niri and other Wayland compositors](#sway-hyprland-niri-and-other-wayland-compositors).
+Expect rough edges and settings that may still change between releases.
 See the [roadmap](#roadmap).
 
 ## Roadmap
