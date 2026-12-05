@@ -221,9 +221,7 @@ impl Config {
                     )
             }
             Content::Image { mime_type, data } => {
-                self.record_images
-                    && crate::is_image_of_type(mime_type, data)
-                    && data.len() <= self.max_image_bytes
+                self.record_images && crate::is_image_of_type(mime_type, data) && data.len() <= self.max_image_bytes
             }
         }
     }
@@ -280,16 +278,13 @@ pub fn ignores_unlisted_apps(settings: &gio::Settings) -> bool {
 /// extension. `None` if the extension isn't installed.
 pub fn settings() -> Option<gio::Settings> {
     let default_source = gio::SettingsSchemaSource::default();
-    let schema = default_source
-        .as_ref()
-        .and_then(|source| source.lookup(SCHEMA_ID, true))
-        .or_else(|| {
-            extension_schema_dirs().into_iter().find_map(|dir| {
-                gio::SettingsSchemaSource::from_directory(&dir, default_source.as_ref(), false)
-                    .ok()?
-                    .lookup(SCHEMA_ID, false)
-            })
-        })?;
+    let schema = default_source.as_ref().and_then(|source| source.lookup(SCHEMA_ID, true)).or_else(|| {
+        extension_schema_dirs().into_iter().find_map(|dir| {
+            gio::SettingsSchemaSource::from_directory(&dir, default_source.as_ref(), false)
+                .ok()?
+                .lookup(SCHEMA_ID, false)
+        })
+    })?;
     Some(gio::Settings::new_full(&schema, None::<&gio::SettingsBackend>, None))
 }
 
@@ -380,7 +375,8 @@ mod tests {
         };
         let text = |text: &str| Content::Text(text.to_owned());
         let files = |uris: &[&str]| Content::Files(uris.iter().map(|uri| uri.to_string()).collect());
-        let image = |mime_type: &str, data: &[u8]| Content::Image { mime_type: mime_type.to_owned(), data: data.to_vec() };
+        let image =
+            |mime_type: &str, data: &[u8]| Content::Image { mime_type: mime_type.to_owned(), data: data.to_vec() };
 
         assert!(config.should_record(&text("hello"), Some("")));
         assert!(!config.should_record(&text("hello"), Some("secret.desktop")));
@@ -405,11 +401,8 @@ mod tests {
     #[test]
     fn records_only_listed_apps_when_asked() {
         let text = Content::Text("hello".to_owned());
-        let config = Config {
-            ignored_apps: vec!["editor.desktop".to_owned()],
-            ignore_unlisted_apps: true,
-            ..Config::default()
-        };
+        let config =
+            Config { ignored_apps: vec!["editor.desktop".to_owned()], ignore_unlisted_apps: true, ..Config::default() };
         assert!(config.should_record(&text, Some("editor.desktop")));
         assert!(!config.should_record(&text, Some("browser.desktop")));
         assert!(!config.should_record(&text, Some("")), "an unknown app isn't listed");
@@ -464,7 +457,9 @@ mod tests {
         assert!(config.should_record(&text("SK-ABC123"), Some("")));
         assert!(config.should_record(&text("(unclosed"), Some("")));
         // Files match by their paths.
-        assert!(!config.should_record(&Content::Files(vec!["file:///home/me/Secret%20Plans.txt".to_owned()]), Some("")));
+        assert!(
+            !config.should_record(&Content::Files(vec!["file:///home/me/Secret%20Plans.txt".to_owned()]), Some(""))
+        );
     }
 
     #[test]

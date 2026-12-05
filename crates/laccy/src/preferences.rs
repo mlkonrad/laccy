@@ -8,11 +8,12 @@
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use laccy_core::config::{
-    self, CLEAR_ON_LOGOUT_KEY, CLEAR_SYSTEM_CLIPBOARD_KEY, HIGHLIGHT_MATCHES_KEY, HISTORY_SIZE_KEY, Highlight, IGNORE_UNLISTED_APPS_KEY, IGNORED_APPS_KEY, IGNORED_PATTERNS_KEY,
-    PASTE_AUTOMATICALLY_KEY, PASTE_WITHOUT_FORMATTING_KEY, PAUSED_KEY, POPUP_POSITION_KEY, PREVIEW_AUTOMATICALLY_KEY, PREVIEW_DELAY_KEY,
-    RECORD_FILES_KEY, RECORD_IMAGES_KEY,
-    RECORD_TEXT_KEY, SEARCH_MODE_KEY, SHOW_APP_ICONS_KEY, SHOW_COLOR_SWATCHES_KEY, SHOW_INDICATOR_KEY,
-    PIN_TO_KEY, SHOW_LATEST_COPY_KEY, SHOW_SPECIAL_SYMBOLS_KEY, SORT_BY_KEY, TOGGLE_SHORTCUT_KEY,
+    self, CLEAR_ON_LOGOUT_KEY, CLEAR_SYSTEM_CLIPBOARD_KEY, HIGHLIGHT_MATCHES_KEY, HISTORY_SIZE_KEY, Highlight,
+    IGNORE_UNLISTED_APPS_KEY, IGNORED_APPS_KEY, IGNORED_PATTERNS_KEY, PASTE_AUTOMATICALLY_KEY,
+    PASTE_WITHOUT_FORMATTING_KEY, PAUSED_KEY, PIN_TO_KEY, POPUP_POSITION_KEY, PREVIEW_AUTOMATICALLY_KEY,
+    PREVIEW_DELAY_KEY, RECORD_FILES_KEY, RECORD_IMAGES_KEY, RECORD_TEXT_KEY, SEARCH_MODE_KEY, SHOW_APP_ICONS_KEY,
+    SHOW_COLOR_SWATCHES_KEY, SHOW_INDICATOR_KEY, SHOW_LATEST_COPY_KEY, SHOW_SPECIAL_SYMBOLS_KEY, SORT_BY_KEY,
+    TOGGLE_SHORTCUT_KEY,
 };
 use laccy_core::history::{History, PinPosition, SortOrder};
 use laccy_core::search;
@@ -53,7 +54,12 @@ pub fn present(app: &adw::Application, page: Option<&str>) {
     let settings = config::settings();
     match &settings {
         Some(settings) => {
-            stack.add_titled_with_icon(&general_page(settings), Some("general"), "General", "preferences-system-symbolic");
+            stack.add_titled_with_icon(
+                &general_page(settings),
+                Some("general"),
+                "General",
+                "preferences-system-symbolic",
+            );
             stack.add_titled_with_icon(
                 &appearance_page(settings),
                 Some("appearance"),
@@ -74,7 +80,10 @@ pub fn present(app: &adw::Application, page: Option<&str>) {
                     "Laccy keeps its settings with its GNOME Shell extension. Install it with scripts/install-dev.sh.",
                 )
             } else {
-                ("Settings Not Found", "Laccy's settings schema isn't installed. Install it with scripts/install-dev.sh.")
+                (
+                    "Settings Not Found",
+                    "Laccy's settings schema isn't installed. Install it with scripts/install-dev.sh.",
+                )
             };
             let missing = adw::StatusPage::builder()
                 .icon_name("dialog-warning-symbolic")
@@ -86,10 +95,7 @@ pub fn present(app: &adw::Application, page: Option<&str>) {
     }
     stack.add_titled_with_icon(&about_page(), Some("about"), "About", "help-about-symbolic");
 
-    let switcher = adw::ViewSwitcher::builder()
-        .stack(&stack)
-        .policy(adw::ViewSwitcherPolicy::Wide)
-        .build();
+    let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&switcher).build());
     toolbar.set_content(Some(&stack));
@@ -192,8 +198,9 @@ fn subpage_row(
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder().title(title).activatable(true).build();
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    let show_count =
-        move |settings: &gio::Settings, row: &adw::ActionRow| row.set_subtitle(&count(settings, settings.strv(key).len()));
+    let show_count = move |settings: &gio::Settings, row: &adw::ActionRow| {
+        row.set_subtitle(&count(settings, settings.strv(key).len()))
+    };
     show_count(settings, &row);
     settings.connect_changed(
         None,
@@ -219,10 +226,7 @@ fn general_page(settings: &gio::Settings) -> adw::PreferencesPage {
     // The GNOME Shell extension binds the shortcut. Elsewhere the compositor
     // does, so the row only says where to set it.
     if gnome_shell() {
-        let shortcut_label = gtk::ShortcutLabel::builder()
-            .disabled_text("Not Set")
-            .valign(gtk::Align::Center)
-            .build();
+        let shortcut_label = gtk::ShortcutLabel::builder().disabled_text("Not Set").valign(gtk::Align::Center).build();
         let show_shortcut = |settings: &gio::Settings, label: &gtk::ShortcutLabel| {
             let accelerators = settings.strv(TOGGLE_SHORTCUT_KEY);
             label.set_accelerator(accelerators.first().map_or("", |accelerator| accelerator.as_str()));
@@ -237,11 +241,8 @@ fn general_page(settings: &gio::Settings) -> adw::PreferencesPage {
             ),
         );
 
-        let shortcut_row = adw::ActionRow::builder()
-            .title("Open Laccy")
-            .subtitle("Click to change")
-            .activatable(true)
-            .build();
+        let shortcut_row =
+            adw::ActionRow::builder().title("Open Laccy").subtitle("Click to change").activatable(true).build();
         shortcut_row.add_suffix(&shortcut_label);
         shortcut_row.connect_activated(glib::clone!(
             #[strong]
@@ -377,10 +378,8 @@ fn appearance_page(settings: &gio::Settings) -> adw::PreferencesPage {
         .title("Preview")
         .description("Ctrl+Space shows the selected item in full, with where and when you copied it.")
         .build();
-    let automatic_row = adw::SwitchRow::builder()
-        .title("Open Automatically")
-        .subtitle("When you pause on an item")
-        .build();
+    let automatic_row =
+        adw::SwitchRow::builder().title("Open Automatically").subtitle("When you pause on an item").build();
     settings.bind(PREVIEW_AUTOMATICALLY_KEY, &automatic_row, "active").build();
     preview_group.add(&automatic_row);
     let delay_row = adw::SpinRow::with_range(200.0, 100_000.0, 100.0);
@@ -457,16 +456,21 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
     privacy_group.add(&pause_row);
     // Only GNOME Shell knows which app made a copy, so only there can apps be ignored.
     if gnome_shell() {
-        privacy_group.add(&subpage_row(settings, navigation, IGNORED_APPS_KEY, IGNORED_APPS_PAGE, "Ignored Apps", |settings, count| {
-            match (config::ignores_unlisted_apps(settings), count) {
+        privacy_group.add(&subpage_row(
+            settings,
+            navigation,
+            IGNORED_APPS_KEY,
+            IGNORED_APPS_PAGE,
+            "Ignored Apps",
+            |settings, count| match (config::ignores_unlisted_apps(settings), count) {
                 (false, 0) => "None".to_owned(),
                 (false, 1) => "1 app".to_owned(),
                 (false, count) => format!("{count} apps"),
                 (true, 0) => "All apps".to_owned(),
                 (true, 1) => "All but 1 app".to_owned(),
                 (true, count) => format!("All but {count} apps"),
-            }
-        }));
+            },
+        ));
     }
     privacy_group.add(&subpage_row(
         settings,
@@ -673,12 +677,7 @@ fn about_page() -> adw::PreferencesPage {
 
 /// A row that opens `uri` in the browser.
 fn link_row(title: &str, subtitle: &str, uri: &'static str) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .title(title)
-        .subtitle(subtitle)
-        .tooltip_text(uri)
-        .activatable(true)
-        .build();
+    let row = adw::ActionRow::builder().title(title).subtitle(subtitle).tooltip_text(uri).activatable(true).build();
     row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
     row.connect_activated(move |row| open_uri(row, uri));
     row
@@ -702,21 +701,14 @@ fn ignored_patterns_group(settings: &gio::Settings) -> (adw::PreferencesGroup, g
         )
         .build();
 
-    let add_button = gtk::Button::builder()
-        .icon_name("list-add-symbolic")
-        .tooltip_text("Ignore a Pattern")
-        .build();
+    let add_button = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("Ignore a Pattern").build();
     add_button.connect_clicked(glib::clone!(
         #[strong]
         settings,
         move |button| pattern_dialog(&settings).present(Some(button))
     ));
 
-    let placeholder = gtk::Label::builder()
-        .label("No ignored patterns")
-        .margin_top(12)
-        .margin_bottom(12)
-        .build();
+    let placeholder = gtk::Label::builder().label("No ignored patterns").margin_top(12).margin_bottom(12).build();
     placeholder.add_css_class("dim-label");
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     list.add_css_class("boxed-list");
@@ -784,11 +776,7 @@ fn pattern_dialog(settings: &gio::Settings) -> adw::Dialog {
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     toolbar.set_content(Some(&list));
-    let dialog = adw::Dialog::builder()
-        .title("Ignore Pattern")
-        .content_width(420)
-        .child(&toolbar)
-        .build();
+    let dialog = adw::Dialog::builder().title("Ignore Pattern").content_width(420).child(&toolbar).build();
 
     entry.connect_changed(glib::clone!(
         #[weak]
@@ -855,10 +843,7 @@ fn ignored_apps_groups(settings: &gio::Settings) -> (Vec<adw::PreferencesGroup>,
         groups.push(mode_group);
     }
 
-    let add_button = gtk::Button::builder()
-        .icon_name("list-add-symbolic")
-        .tooltip_text("Add an App")
-        .build();
+    let add_button = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("Add an App").build();
     add_button.connect_clicked(glib::clone!(
         #[strong]
         settings,
@@ -953,11 +938,7 @@ fn app_picker(settings: &gio::Settings) -> adw::Dialog {
         .collect();
     apps.sort_by_cached_key(|(_, app)| app.display_name().to_lowercase());
 
-    let dialog = adw::Dialog::builder()
-        .title("Add App")
-        .content_width(420)
-        .content_height(560)
-        .build();
+    let dialog = adw::Dialog::builder().title("Add App").content_width(420).content_height(560).build();
 
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -971,11 +952,7 @@ fn app_picker(settings: &gio::Settings) -> adw::Dialog {
     let names: Vec<String> = apps.iter().map(|(_, app)| app.display_name().to_lowercase()).collect();
 
     for (app_id, app) in apps {
-        let row = adw::ActionRow::builder()
-            .title(app.display_name())
-            .use_markup(false)
-            .activatable(true)
-            .build();
+        let row = adw::ActionRow::builder().title(app.display_name()).use_markup(false).activatable(true).build();
         row.add_prefix(&app_icon(app.icon()));
         row.connect_activated(glib::clone!(
             #[strong]
@@ -1016,11 +993,8 @@ fn app_picker(settings: &gio::Settings) -> adw::Dialog {
         move |_| list.invalidate_filter()
     ));
 
-    let scrolled = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&list)
-        .build();
+    let scrolled =
+        gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&list).build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
     toolbar.add_top_bar(&search);
@@ -1043,11 +1017,7 @@ fn shortcut_dialog(settings: &gio::Settings) -> adw::Dialog {
     toolbar.add_top_bar(&adw::HeaderBar::new());
     toolbar.set_content(Some(&status));
 
-    let dialog = adw::Dialog::builder()
-        .title("Open Laccy")
-        .content_width(400)
-        .child(&toolbar)
-        .build();
+    let dialog = adw::Dialog::builder().title("Open Laccy").content_width(400).child(&toolbar).build();
 
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);

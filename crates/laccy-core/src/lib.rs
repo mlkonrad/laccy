@@ -31,7 +31,8 @@ pub fn thumbnail_size(width: i32, height: i32) -> (i32, i32) {
 /// The image formats recorded, most preferred first. Anything else an app
 /// copies would reach a rarely used image loader, some of which (like XPM's)
 /// still run outside glycin's sandbox. The extension has its own copy of this list.
-pub const IMAGE_MIME_TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff"];
+pub const IMAGE_MIME_TYPES: [&str; 6] =
+    ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff"];
 
 /// Whether `data` starts like an image in `mime_type`, one of
 /// [`IMAGE_MIME_TYPES`]. Image loaders (glycin's too) pick a decoder from the
@@ -119,9 +120,8 @@ pub fn clipboard_service() -> &'static ClipboardService {
     static SERVICE: std::sync::OnceLock<&'static ClipboardService> = std::sync::OnceLock::new();
     SERVICE.get_or_init(|| {
         let desktops = std::env::var("XDG_CURRENT_DESKTOP").ok();
-        service_for_desktops(desktops.as_deref()).unwrap_or_else(|| {
-            if wayland_service_running() { &WAYLAND_SERVICE } else { &SHELL_SERVICE }
-        })
+        service_for_desktops(desktops.as_deref())
+            .unwrap_or_else(|| if wayland_service_running() { &WAYLAND_SERVICE } else { &SHELL_SERVICE })
     })
 }
 
@@ -129,11 +129,7 @@ pub fn clipboard_service() -> &'static ClipboardService {
 /// missing or empty and so doesn't say.
 fn service_for_desktops(desktops: Option<&str>) -> Option<&'static ClipboardService> {
     let desktops = desktops.filter(|desktops| !desktops.is_empty())?;
-    if desktops.split(':').any(|desktop| desktop == "GNOME") {
-        Some(&SHELL_SERVICE)
-    } else {
-        Some(&WAYLAND_SERVICE)
-    }
+    if desktops.split(':').any(|desktop| desktop == "GNOME") { Some(&SHELL_SERVICE) } else { Some(&WAYLAND_SERVICE) }
 }
 
 /// Whether laccy-wayland owns its name on the session bus.
@@ -160,11 +156,7 @@ fn wayland_service_running() -> bool {
 
 /// Whether the D-Bus caller `sender` runs the binary file at `binary`. The
 /// file is compared by device and inode, so a copy elsewhere doesn't count.
-pub fn caller_runs(
-    connection: &gio::DBusConnection,
-    sender: &str,
-    binary: &std::path::Path,
-) -> bool {
+pub fn caller_runs(connection: &gio::DBusConnection, sender: &str, binary: &std::path::Path) -> bool {
     use gio::prelude::*;
     use std::os::unix::fs::MetadataExt;
     let pid = connection
@@ -184,13 +176,8 @@ pub fn caller_runs(
     let Some((pid,)) = pid else {
         return false;
     };
-    match (
-        std::fs::metadata(format!("/proc/{pid}/exe")),
-        std::fs::metadata(binary),
-    ) {
-        (Ok(caller), Ok(expected)) => {
-            caller.dev() == expected.dev() && caller.ino() == expected.ino()
-        }
+    match (std::fs::metadata(format!("/proc/{pid}/exe")), std::fs::metadata(binary)) {
+        (Ok(caller), Ok(expected)) => caller.dev() == expected.dev() && caller.ino() == expected.ino(),
         _ => false,
     }
 }
@@ -330,8 +317,8 @@ pub fn preview(text: &str, max_chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::history::{Content, History, Item, Kind, PinPosition, SortOrder};
     use super::clear_if_new_login_at;
+    use super::history::{Content, History, Item, Kind, PinPosition, SortOrder};
     use super::{display_text, hex_color, latest_copy_label, preview, service_for_desktops, thumbnail_size};
 
     #[test]
@@ -430,7 +417,12 @@ mod tests {
         let marker = dir.join("laccy-login");
         let mut history = History::open_in_memory().unwrap();
         let texts = |history: &History| -> Vec<String> {
-            history.items(SortOrder::LastCopied, PinPosition::Top).unwrap().into_iter().map(|item| item.excerpt).collect()
+            history
+                .items(SortOrder::LastCopied, PinPosition::Top)
+                .unwrap()
+                .into_iter()
+                .map(|item| item.excerpt)
+                .collect()
         };
         let pinned = history.add(&Content::Text("pinned".into()), None, 10).unwrap();
         history.set_pinned(pinned, true).unwrap();

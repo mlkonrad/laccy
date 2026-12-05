@@ -13,8 +13,8 @@ use gio::glib;
 use gio::prelude::*;
 use laccy_core::config::{self, Config};
 use laccy_core::{
-    DAEMON_BUS_NAME, DAEMON_INTERFACE, DAEMON_OBJECT_PATH, FORMAT_MIME_TYPES, IMAGE_MIME_TYPES,
-    PICKED_MIME_TYPE, WAYLAND_BUS_NAME, WAYLAND_INTERFACE, WAYLAND_OBJECT_PATH, files,
+    DAEMON_BUS_NAME, DAEMON_INTERFACE, DAEMON_OBJECT_PATH, FORMAT_MIME_TYPES, IMAGE_MIME_TYPES, PICKED_MIME_TYPE,
+    WAYLAND_BUS_NAME, WAYLAND_INTERFACE, WAYLAND_OBJECT_PATH, files,
 };
 use wayland::Wayland;
 
@@ -39,13 +39,7 @@ const INTROSPECTION: &str = r#"
 /// Set by password managers on copied secrets.
 const SECRET_MIME_TYPE: &str = "x-kde-passwordManagerHint";
 /// Text types, most preferred first. Picked text is offered as all of them.
-const TEXT_MIME_TYPES: [&str; 5] = [
-    "text/plain;charset=utf-8",
-    "UTF8_STRING",
-    "text/plain",
-    "STRING",
-    "TEXT",
-];
+const TEXT_MIME_TYPES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"];
 
 /// Time for the compositor to give focus back to the previous window after
 /// the popup closed. Ctrl+V sent sooner would go to the closing popup.
@@ -87,9 +81,7 @@ fn main() -> glib::ExitCode {
             #[strong]
             main_loop,
             move |_, name| {
-                eprintln!(
-                    "laccy-wayland: lost the D-Bus name {name} (another laccy-wayland is running?)"
-                );
+                eprintln!("laccy-wayland: lost the D-Bus name {name} (another laccy-wayland is running?)");
                 main_loop.quit();
             }
         ),
@@ -113,12 +105,9 @@ fn main() -> glib::ExitCode {
                     }
                 };
                 for (offer, mime_types) in copies {
-                    let (wayland, bus, settings) =
-                        (Rc::clone(&wayland), bus.clone(), settings.clone());
+                    let (wayland, bus, settings) = (Rc::clone(&wayland), bus.clone(), settings.clone());
                     glib::spawn_future_local(async move {
-                        if let Err(err) =
-                            record(&wayland, &bus, settings.as_ref(), &offer, &mime_types).await
-                        {
+                        if let Err(err) = record(&wayland, &bus, settings.as_ref(), &offer, &mime_types).await {
                             eprintln!("laccy-wayland: cannot record a copy: {err}");
                         }
                         offer.destroy();
@@ -137,9 +126,7 @@ fn main() -> glib::ExitCode {
 /// Exports the methods the popup calls, the same as the extension's.
 fn export(bus: &gio::DBusConnection, wayland: &Shared) -> Result<(), glib::Error> {
     let node = gio::DBusNodeInfo::for_xml(INTROSPECTION).expect("introspection XML is valid");
-    let interface = node
-        .lookup_interface(WAYLAND_INTERFACE)
-        .expect("interface is in the XML");
+    let interface = node.lookup_interface(WAYLAND_INTERFACE).expect("interface is in the XML");
     let wayland = Rc::clone(wayland);
     bus.register_object(WAYLAND_OBJECT_PATH, &interface)
         .method_call(move |connection, sender, _, _, method, params, invocation| {
@@ -147,7 +134,10 @@ fn export(bus: &gio::DBusConnection, wayland: &Shared) -> Result<(), glib::Error
             // clipboard or type into other apps.
             if !sender.is_some_and(|sender| is_laccy(&connection, sender)) {
                 eprintln!("laccy-wayland: refused {method} from {}, which is not laccy", sender.unwrap_or("?"));
-                invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Only the Laccy popup may call this method");
+                invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.AccessDenied",
+                    "Only the Laccy popup may call this method",
+                );
                 return;
             }
             let Some(paste) = handle(&wayland.borrow(), method, &params) else {
@@ -178,11 +168,7 @@ fn handle(wayland: &Wayland, method: &str, params: &glib::Variant) -> Option<boo
         }
         "SetContent" => {
             let mime_type = params.try_child_value(0)?.get::<String>()?;
-            let data = params
-                .try_child_value(1)?
-                .fixed_array::<u8>()
-                .ok()?
-                .to_vec();
+            let data = params.try_child_value(1)?.fixed_array::<u8>().ok()?.to_vec();
             let paste = params.try_child_value(2)?.get::<bool>()?;
             if mime_type.is_empty() {
                 return None;
@@ -222,9 +208,7 @@ async fn record(
         return Ok(());
     }
     let config = settings.map_or_else(Config::default, Config::from_settings);
-    let read = |mime_type: &'static str, max_bytes: usize| {
-        read_offer(wayland, offer, mime_type, max_bytes)
-    };
+    let read = |mime_type: &'static str, max_bytes: usize| read_offer(wayland, offer, mime_type, max_bytes);
 
     // File managers also offer paths as text, so check files first.
     if has(files::MIME_TYPE) {
@@ -248,12 +232,8 @@ async fn record(
         }
     }
 
-    let image_type = IMAGE_MIME_TYPES
-        .into_iter()
-        .find(|mime_type| has(mime_type));
-    if let Some(image_type) =
-        image_type.filter(|_| !TEXT_MIME_TYPES.iter().any(|mime_type| has(mime_type)))
-    {
+    let image_type = IMAGE_MIME_TYPES.into_iter().find(|mime_type| has(mime_type));
+    if let Some(image_type) = image_type.filter(|_| !TEXT_MIME_TYPES.iter().any(|mime_type| has(mime_type))) {
         if config.record_images {
             if let Some(data) = read(image_type, config.max_image_bytes).await? {
                 let params = glib::Variant::tuple_from_iter([
@@ -281,14 +261,8 @@ async fn record(
         return Ok(());
     }
     let mut formats = Vec::new();
-    for format_type in FORMAT_MIME_TYPES
-        .into_iter()
-        .filter(|mime_type| has(mime_type))
-    {
-        if let Some(data) = read(format_type, config.max_item_bytes)
-            .await?
-            .filter(|data| !data.is_empty())
-        {
+    for format_type in FORMAT_MIME_TYPES.into_iter().filter(|mime_type| has(mime_type)) {
+        if let Some(data) = read(format_type, config.max_item_bytes).await?.filter(|data| !data.is_empty()) {
             formats.push(glib::Variant::from_dict_entry(
                 &format_type.to_variant(),
                 &glib::Variant::array_from_fixed_array(&data),
@@ -300,10 +274,7 @@ async fn record(
     }
     let params = glib::Variant::tuple_from_iter([
         text.to_variant(),
-        glib::Variant::array_from_iter_with_type(
-            glib::VariantTy::new("{say}").expect("valid type"),
-            formats,
-        ),
+        glib::Variant::array_from_iter_with_type(glib::VariantTy::new("{say}").expect("valid type"), formats),
         "".to_variant(),
     ]);
     call_daemon(bus, "AddFormattedText", params).await

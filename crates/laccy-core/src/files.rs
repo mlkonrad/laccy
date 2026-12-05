@@ -23,10 +23,9 @@ pub fn display_path(uri: &str) -> String {
 /// The file name of `uri`, like `report.pdf`.
 pub fn display_name(uri: &str) -> String {
     match path(uri) {
-        Some(path) => path
-            .file_name()
-            .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
-            .into_owned(),
+        Some(path) => {
+            path.file_name().map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy()).into_owned()
+        }
         None => uri.to_owned(),
     }
 }

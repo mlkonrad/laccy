@@ -23,7 +23,10 @@ pub enum Content {
     Text(String),
     /// `file://` URIs.
     Files(Vec<String>),
-    Image { mime_type: String, data: Vec<u8> },
+    Image {
+        mime_type: String,
+        data: Vec<u8>,
+    },
 }
 
 /// The kind of [`Content`] an item holds. Stored as an integer, so the values must not change.
@@ -425,30 +428,24 @@ impl History {
     /// The full content of an item, or `None` if it no longer exists.
     pub fn content(&self, id: i64) -> Result<Option<Content>> {
         self.conn
-            .query_row(
-                "SELECT kind, text, mime_type, data FROM items WHERE id = ?1",
-                params![id],
-                |row| {
-                    Ok(match Kind::from_i64(row.get(0)?) {
-                        Kind::Text => Content::Text(row.get(1)?),
-                        Kind::Files => Content::Files(row.get::<_, String>(1)?.lines().map(str::to_owned).collect()),
-                        Kind::Image => Content::Image {
-                            mime_type: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                            data: row.get::<_, Option<Vec<u8>>>(3)?.unwrap_or_default(),
-                        },
-                    })
-                },
-            )
+            .query_row("SELECT kind, text, mime_type, data FROM items WHERE id = ?1", params![id], |row| {
+                Ok(match Kind::from_i64(row.get(0)?) {
+                    Kind::Text => Content::Text(row.get(1)?),
+                    Kind::Files => Content::Files(row.get::<_, String>(1)?.lines().map(str::to_owned).collect()),
+                    Kind::Image => Content::Image {
+                        mime_type: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                        data: row.get::<_, Option<Vec<u8>>>(3)?.unwrap_or_default(),
+                    },
+                })
+            })
             .optional()
     }
 
     /// The formatted versions of a text item, if its copy had any.
     pub fn formats(&self, id: i64) -> Result<Vec<Format>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT mime_type, data FROM formats WHERE item_id = ?1 ORDER BY mime_type")?;
-        stmt.query_map(params![id], |row| Ok(Format { mime_type: row.get(0)?, data: row.get(1)? }))?
-            .collect()
+        let mut stmt =
+            self.conn.prepare("SELECT mime_type, data FROM formats WHERE item_id = ?1 ORDER BY mime_type")?;
+        stmt.query_map(params![id], |row| Ok(Format { mime_type: row.get(0)?, data: row.get(1)? }))?.collect()
     }
 
     /// Replaces the formatted versions of a text item. Don't call it for a copy
@@ -474,8 +471,7 @@ impl History {
     }
 
     pub fn set_thumbnail(&self, id: i64, png: &[u8]) -> Result<()> {
-        self.conn
-            .execute("UPDATE items SET thumbnail = ?1 WHERE id = ?2", params![png, id])?;
+        self.conn.execute("UPDATE items SET thumbnail = ?1 WHERE id = ?2", params![png, id])?;
         Ok(())
     }
 
@@ -519,11 +515,9 @@ impl History {
         let key = key.filter(|key| PIN_KEYS.contains(*key)).map(|key| key.to_string());
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let item: Option<(Kind, String)> = tx
-            .query_row(
-                "SELECT kind, text FROM items WHERE id = ?1 AND pinned_at IS NOT NULL",
-                params![id],
-                |row| Ok((Kind::from_i64(row.get(0)?), row.get(1)?)),
-            )
+            .query_row("SELECT kind, text FROM items WHERE id = ?1 AND pinned_at IS NOT NULL", params![id], |row| {
+                Ok((Kind::from_i64(row.get(0)?), row.get(1)?))
+            })
             .optional()?;
         let Some((kind, old_text)) = item else {
             return Ok(());
@@ -839,7 +833,10 @@ mod tests {
         history.add(&text("two"), None, 10).unwrap();
         history.add(&text("one"), None, 10).unwrap();
         assert_eq!(texts(&history), ["one", "two"]);
-        assert_eq!(history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[0].source_app.as_deref(), Some("a.desktop"));
+        assert_eq!(
+            history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[0].source_app.as_deref(),
+            Some("a.desktop")
+        );
     }
 
     #[test]
@@ -922,7 +919,10 @@ mod tests {
         let mut history = History::open_in_memory().unwrap();
         let long = "é".repeat(EXCERPT_CHARS + 5);
         let id = history.add(&text(&long), None, 10).unwrap();
-        assert_eq!(history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[0].excerpt.chars().count(), EXCERPT_CHARS);
+        assert_eq!(
+            history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[0].excerpt.chars().count(),
+            EXCERPT_CHARS
+        );
         assert_eq!(history.content(id).unwrap(), Some(text(&long)));
     }
 
@@ -963,7 +963,10 @@ mod tests {
         history.add(&text("second"), None, 10).unwrap();
         history.touch(first).unwrap();
         assert_eq!(texts(&history), ["first", "second"]);
-        assert_eq!(history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[0].source_app.as_deref(), Some("a.desktop"));
+        assert_eq!(
+            history.items(SortOrder::LastCopied, PinPosition::Top).unwrap()[0].source_app.as_deref(),
+            Some("a.desktop")
+        );
     }
 
     #[test]
@@ -1035,8 +1038,11 @@ mod tests {
             }
             conn.execute("INSERT INTO items (text, hash, first_copied, last_copied) VALUES ('kept', 0, 1, 1)", [])
                 .unwrap();
-            conn.execute("INSERT INTO items (text, hash, first_copied, last_copied) VALUES ('leftover-7e1b', 0, 2, 2)", [])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO items (text, hash, first_copied, last_copied) VALUES ('leftover-7e1b', 0, 2, 2)",
+                [],
+            )
+            .unwrap();
             conn.execute("DELETE FROM items WHERE text = 'leftover-7e1b'", []).unwrap();
         }
         assert!(contains(b"leftover-7e1b"), "the old file should still hold the deleted text");
@@ -1135,8 +1141,12 @@ mod tests {
 
     /// Each item's key, by text: pins made within a millisecond have no set order.
     fn pin_keys(history: &History) -> Vec<(String, Option<char>)> {
-        let mut keys: Vec<_> =
-            history.items(SortOrder::LastCopied, PinPosition::Top).unwrap().into_iter().map(|item| (item.excerpt, item.pin_key)).collect();
+        let mut keys: Vec<_> = history
+            .items(SortOrder::LastCopied, PinPosition::Top)
+            .unwrap()
+            .into_iter()
+            .map(|item| (item.excerpt, item.pin_key))
+            .collect();
         keys.sort();
         keys
     }
@@ -1160,7 +1170,8 @@ mod tests {
     }
 
     fn pin(history: &History, id: i64) -> (Option<String>, Option<char>) {
-        let item = history.items(SortOrder::LastCopied, PinPosition::Top).unwrap().into_iter().find(|item| item.id == id);
+        let item =
+            history.items(SortOrder::LastCopied, PinPosition::Top).unwrap().into_iter().find(|item| item.id == id);
         let item = item.unwrap();
         (item.name, item.pin_key)
     }

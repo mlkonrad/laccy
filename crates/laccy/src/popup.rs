@@ -8,8 +8,8 @@ use gtk::{gdk, gio, glib, pango};
 use laccy_core::config::{Config, Highlight};
 use laccy_core::history::{Content, Format, History, Item, Kind, PinPosition};
 use laccy_core::{
-    DAEMON_BUS_NAME, DAEMON_INTERFACE, DAEMON_OBJECT_PATH, HISTORY_CHANGED_SIGNAL, PICKED_MIME_TYPE,
-    THUMBNAIL_SCALE, files, search,
+    DAEMON_BUS_NAME, DAEMON_INTERFACE, DAEMON_OBJECT_PATH, HISTORY_CHANGED_SIGNAL, PICKED_MIME_TYPE, THUMBNAIL_SCALE,
+    files, search,
 };
 
 const PREVIEW_CHARS: usize = 100;
@@ -418,7 +418,11 @@ impl Popup {
         self.list.connect_activate(glib::clone!(
             #[weak(rename_to = popup)]
             self,
-            move |_, position| popup.pick(position, popup.config.paste_automatically, popup.config.paste_without_formatting)
+            move |_, position| popup.pick(
+                position,
+                popup.config.paste_automatically,
+                popup.config.paste_without_formatting
+            )
         ));
 
         // Both act on the selected item, which the preview shows.
@@ -611,8 +615,8 @@ impl Popup {
         *self.haystacks.borrow_mut() = items.iter().map(|item| haystack(item, self.config.search_mode)).collect();
         *self.objects.borrow_mut() = items.into_iter().map(glib::BoxedAnyObject::new).collect();
         self.apply_filter();
-        let position = selected
-            .and_then(|id| (0..self.store.n_items()).find(|&p| self.item_at(p, |item| item.id) == Some(id)));
+        let position =
+            selected.and_then(|id| (0..self.store.n_items()).find(|&p| self.item_at(p, |item| item.id) == Some(id)));
         if let Some(position) = position {
             self.select(position);
         }
@@ -639,10 +643,7 @@ impl Popup {
                 search::rank(&haystacks, &self.valid_query.borrow(), mode).unwrap_or((Vec::new(), mode))
             }
         };
-        let mut matches: Vec<glib::BoxedAnyObject> = ranked
-            .into_iter()
-            .map(|index| objects[index].clone())
-            .collect();
+        let mut matches: Vec<glib::BoxedAnyObject> = ranked.into_iter().map(|index| objects[index].clone()).collect();
         // GTK builds a row for each of the first ~200 items, on screen or not.
         // Building them all before the popup first shows delays it by about
         // 40 ms, so until then only a screenful is listed.
@@ -908,7 +909,9 @@ impl Popup {
         });
         // No key, this item's key, then the free ones in the order they're handed out.
         let mut keys: Vec<Option<char>> = vec![None];
-        keys.extend(laccy_core::history::PIN_KEYS.chars().filter(|c| Some(*c) == key || free_keys.contains(c)).map(Some));
+        keys.extend(
+            laccy_core::history::PIN_KEYS.chars().filter(|c| Some(*c) == key || free_keys.contains(c)).map(Some),
+        );
         let labels: Vec<String> = keys
             .iter()
             .map(|key| key.map_or_else(|| "None".to_owned(), |key| format!("Ctrl+{}", key.to_ascii_uppercase())))
@@ -1150,9 +1153,8 @@ impl Popup {
 
     fn close(&self) {
         if !self.closing.replace(true) {
-            for source in [self.preview_timeout.take(), self.preview_update.take(), self.fit_update.take()]
-                .into_iter()
-                .flatten()
+            for source in
+                [self.preview_timeout.take(), self.preview_update.take(), self.fit_update.take()].into_iter().flatten()
             {
                 source.remove();
             }
@@ -1240,11 +1242,7 @@ impl Popup {
         }
         let item = self.item_at(self.selection.selected(), Item::clone);
         let content = item.as_ref().and_then(|item| {
-            self.history
-                .content(item.id)
-                .inspect_err(|err| eprintln!("laccy: cannot read item: {err}"))
-                .ok()
-                .flatten()
+            self.history.content(item.id).inspect_err(|err| eprintln!("laccy: cannot read item: {err}")).ok().flatten()
         });
         self.preview.show(&self.rows, item.as_ref(), content);
     }
@@ -1287,11 +1285,8 @@ impl Preview {
             .left_margin(12)
             .right_margin(12)
             .build();
-        let text_scroll = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .child(&text)
-            .build();
+        let text_scroll =
+            gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&text).build();
         let picture = gtk::Picture::builder()
             .content_fit(gtk::ContentFit::Contain)
             .can_shrink(true)
@@ -1319,7 +1314,8 @@ impl Preview {
             next_row += 1;
             title
         };
-        let value_label = || gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).build();
+        let value_label =
+            || gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).build();
 
         let app_icon = gtk::Image::new();
         let app_name = value_label();
@@ -1337,10 +1333,7 @@ impl Preview {
         add_row("Copies", copies.upcast_ref());
 
         // Clicks leave the focus in the search field, where typing goes on searching.
-        let pin = gtk::ToggleButton::builder()
-            .icon_name("view-pin-symbolic")
-            .focus_on_click(false)
-            .build();
+        let pin = gtk::ToggleButton::builder().icon_name("view-pin-symbolic").focus_on_click(false).build();
         pin.add_css_class("flat");
         let delete = gtk::Button::builder()
             .icon_name("user-trash-symbolic")
@@ -1354,12 +1347,7 @@ impl Preview {
             .focus_on_click(false)
             .build();
         edit.add_css_class("flat");
-        let toolbar = gtk::Box::builder()
-            .spacing(6)
-            .halign(gtk::Align::End)
-            .margin_bottom(6)
-            .margin_end(6)
-            .build();
+        let toolbar = gtk::Box::builder().spacing(6).halign(gtk::Align::End).margin_bottom(6).margin_end(6).build();
         toolbar.append(&edit);
         toolbar.append(&pin);
         toolbar.append(&delete);
@@ -1575,10 +1563,7 @@ fn set_content_parameters(mime_type: &str, data: &[u8], paste: bool) -> glib::Va
 }
 
 fn thumbnail_texture(history: &History, id: i64) -> Option<gdk::Texture> {
-    let png = history
-        .thumbnail(id)
-        .inspect_err(|err| eprintln!("laccy: cannot read thumbnail: {err}"))
-        .ok()??;
+    let png = history.thumbnail(id).inspect_err(|err| eprintln!("laccy: cannot read thumbnail: {err}")).ok()??;
     gdk::Texture::from_bytes(&glib::Bytes::from_owned(png))
         .inspect_err(|err| eprintln!("laccy: cannot load thumbnail: {err}"))
         .ok()
@@ -1794,7 +1779,15 @@ fn row_factory(state: Rc<RowState>) -> gtk::SignalListItemFactory {
         shortcut.add_css_class("numeric");
 
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        for child in [pin.upcast_ref::<gtk::Widget>(), app_icon.upcast_ref(), icon.upcast_ref(), thumbnail.upcast_ref(), swatch.upcast_ref(), label.upcast_ref(), shortcut.upcast_ref()] {
+        for child in [
+            pin.upcast_ref::<gtk::Widget>(),
+            app_icon.upcast_ref(),
+            icon.upcast_ref(),
+            thumbnail.upcast_ref(),
+            swatch.upcast_ref(),
+            label.upcast_ref(),
+            shortcut.upcast_ref(),
+        ] {
             row.append(child);
         }
         list_item.set_child(Some(&row));
@@ -1820,11 +1813,8 @@ fn row_factory(state: Rc<RowState>) -> gtk::SignalListItemFactory {
 
         pin.set_visible(item.pinned);
 
-        let app = item
-            .source_app
-            .as_deref()
-            .filter(|_| state.config.show_app_icons)
-            .and_then(|app_id| state.app(app_id));
+        let app =
+            item.source_app.as_deref().filter(|_| state.config.show_app_icons).and_then(|app_id| state.app(app_id));
         app_icon.set_visible(app.is_some());
         if let Some((app_gicon, name)) = &app {
             app_icon.set_from_gicon(app_gicon);

@@ -177,9 +177,8 @@ fn rank_regex<S: AsRef<str>>(haystacks: &[S], pattern: &str) -> Result<Vec<usize
             // images only show without a query, as in the other modes. A match
             // that fails, like one hitting PCRE2's backtracking limit, is no match.
             !haystack.is_empty()
-                && haystack.run_with_gstr(|haystack| {
-                    regex.match_(haystack, Match::DEFAULT).is_ok_and(|info| info.matches())
-                })
+                && haystack
+                    .run_with_gstr(|haystack| regex.match_(haystack, Match::DEFAULT).is_ok_and(|info| info.matches()))
         })
         .map(|(index, _)| index)
         .collect())

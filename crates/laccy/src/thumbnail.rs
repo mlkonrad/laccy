@@ -113,7 +113,8 @@ mod tests {
             data.extend(crc32(&typed).to_be_bytes());
         };
         let compressed = gio::MemoryOutputStream::new_resizable();
-        let zlib = gio::ConverterOutputStream::new(&compressed, &gio::ZlibCompressor::new(gio::ZlibCompressorFormat::Zlib, 9));
+        let zlib =
+            gio::ConverterOutputStream::new(&compressed, &gio::ZlibCompressor::new(gio::ZlibCompressorFormat::Zlib, 9));
         // A filter byte, then one bit per pixel.
         let row = vec![0u8; 1 + size.div_ceil(8) as usize];
         for _ in 0..size {

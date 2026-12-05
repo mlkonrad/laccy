@@ -12,9 +12,7 @@ use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::io::Errno;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_registry, wl_seat::WlSeat};
-use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop, event_created_child,
-};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop, event_created_child};
 pub use wayland_protocols::ext::data_control::v1::client::ext_data_control_offer_v1::ExtDataControlOfferV1 as Offer;
 use wayland_protocols::ext::data_control::v1::client::{
     ext_data_control_device_v1::{self, ExtDataControlDeviceV1 as Device},
@@ -70,14 +68,11 @@ pub struct Wayland {
 
 impl Wayland {
     pub fn connect() -> Result<Self, String> {
-        let connection = Connection::connect_to_env()
-            .map_err(|err| format!("cannot connect to Wayland: {err}"))?;
-        let (globals, mut queue) = registry_queue_init::<State>(&connection)
-            .map_err(|err| format!("cannot list Wayland globals: {err}"))?;
+        let connection = Connection::connect_to_env().map_err(|err| format!("cannot connect to Wayland: {err}"))?;
+        let (globals, mut queue) =
+            registry_queue_init::<State>(&connection).map_err(|err| format!("cannot list Wayland globals: {err}"))?;
         let handle = queue.handle();
-        let seat: WlSeat = globals
-            .bind(&handle, 1..=1, ())
-            .map_err(|err| format!("no Wayland seat: {err}"))?;
+        let seat: WlSeat = globals.bind(&handle, 1..=1, ()).map_err(|err| format!("no Wayland seat: {err}"))?;
         let manager: Manager = globals.bind(&handle, 1..=1, ()).map_err(|_| {
             "the compositor doesn't offer ext-data-control-v1, which laccy-wayland needs to watch the clipboard"
                 .to_owned()
@@ -85,9 +80,7 @@ impl Wayland {
         let keyboard = match globals.bind::<KeyboardManager, _, _>(&handle, 1..=1, ()) {
             Ok(keyboards) => Some(new_keyboard(&keyboards, &seat, &handle)?),
             Err(_) => {
-                eprintln!(
-                    "laccy-wayland: the compositor doesn't offer zwp_virtual_keyboard_v1, so it can't paste"
-                );
+                eprintln!("laccy-wayland: the compositor doesn't offer zwp_virtual_keyboard_v1, so it can't paste");
                 None
             }
         };
@@ -95,21 +88,11 @@ impl Wayland {
 
         // The clipboard as it was at startup is announced first; it isn't a new copy.
         let mut state = State::default();
-        queue
-            .roundtrip(&mut state)
-            .map_err(|err| format!("Wayland roundtrip failed: {err}"))?;
+        queue.roundtrip(&mut state).map_err(|err| format!("Wayland roundtrip failed: {err}"))?;
         for (offer, _) in state.copies.drain(..) {
             offer.destroy();
         }
-        let wayland = Self {
-            connection,
-            queue,
-            state,
-            handle,
-            manager,
-            device,
-            keyboard,
-        };
+        let wayland = Self { connection, queue, state, handle, manager, device, keyboard };
         wayland.flush();
         Ok(wayland)
     }
@@ -125,14 +108,12 @@ impl Wayland {
         if let Some(guard) = self.queue.prepare_read() {
             match guard.read() {
                 Ok(_) => {}
-                Err(wayland_client::backend::WaylandError::Io(err))
-                    if err.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(wayland_client::backend::WaylandError::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                }
                 Err(err) => return Err(format!("lost the Wayland connection: {err}")),
             }
         }
-        self.queue
-            .dispatch_pending(&mut self.state)
-            .map_err(|err| format!("Wayland error: {err}"))?;
+        self.queue.dispatch_pending(&mut self.state).map_err(|err| format!("Wayland error: {err}"))?;
         self.flush();
         Ok(std::mem::take(&mut self.state.copies))
     }
@@ -156,9 +137,7 @@ impl Wayland {
     /// Puts `data` on the clipboard, offered as each of `mime_types`. It also
     /// offers [`PICKED_MIME_TYPE`], so this copy isn't recorded again.
     pub fn set_clipboard(&self, mime_types: &[&str], data: Vec<u8>) {
-        let source = self
-            .manager
-            .create_data_source(&self.handle, Arc::new(data));
+        let source = self.manager.create_data_source(&self.handle, Arc::new(data));
         for mime_type in mime_types.iter().chain([&PICKED_MIME_TYPE]) {
             source.offer((*mime_type).to_owned());
         }
@@ -194,11 +173,7 @@ fn millis() -> u32 {
     START.get_or_init(Instant::now).elapsed().as_millis() as u32
 }
 
-fn new_keyboard(
-    keyboards: &KeyboardManager,
-    seat: &WlSeat,
-    handle: &QueueHandle<State>,
-) -> Result<Keyboard, String> {
+fn new_keyboard(keyboards: &KeyboardManager, seat: &WlSeat, handle: &QueueHandle<State>) -> Result<Keyboard, String> {
     let keyboard = keyboards.create_virtual_keyboard(seat, handle, ());
     let keymap = rustix::fs::memfd_create("laccy-keymap", rustix::fs::MemfdFlags::CLOEXEC)
         .map_err(|err| format!("cannot create the keymap: {err}"))?;
@@ -256,10 +231,7 @@ fn wait_for(fd: &OwnedFd, flags: PollFlags, deadline: Instant) -> bool {
         if left.is_zero() {
             return false;
         }
-        let timeout = Timespec {
-            tv_sec: left.as_secs() as _,
-            tv_nsec: left.subsec_nanos() as _,
-        };
+        let timeout = Timespec { tv_sec: left.as_secs() as _, tv_nsec: left.subsec_nanos() as _ };
         let mut fds = [PollFd::new(fd, flags)];
         match rustix::event::poll(&mut fds, Some(&timeout)) {
             Ok(0) | Err(Errno::INTR) => {}
@@ -298,16 +270,12 @@ impl Dispatch<Device, ()> for State {
     ) {
         match event {
             ext_data_control_device_v1::Event::Selection { id: Some(offer) } => {
-                let mime_types = offer
-                    .data::<OfferMimeTypes>()
-                    .map(|types| types.lock().unwrap().clone())
-                    .unwrap_or_default();
+                let mime_types =
+                    offer.data::<OfferMimeTypes>().map(|types| types.lock().unwrap().clone()).unwrap_or_default();
                 state.copies.push((offer, mime_types));
             }
             // Only the clipboard is recorded, not text that was just selected.
-            ext_data_control_device_v1::Event::PrimarySelection { id: Some(offer) } => {
-                offer.destroy()
-            }
+            ext_data_control_device_v1::Event::PrimarySelection { id: Some(offer) } => offer.destroy(),
             ext_data_control_device_v1::Event::Finished => {
                 eprintln!("laccy-wayland: the compositor stopped sharing the clipboard");
                 std::process::exit(1);
@@ -347,9 +315,7 @@ impl Dispatch<Source, Arc<Vec<u8>>> for State {
     ) {
         match event {
             // The marker type carries nothing; dropping `fd` closes it.
-            ext_data_control_source_v1::Event::Send { mime_type, fd }
-                if mime_type != PICKED_MIME_TYPE =>
-            {
+            ext_data_control_source_v1::Event::Send { mime_type, fd } if mime_type != PICKED_MIME_TYPE => {
                 let data = Arc::clone(data);
                 std::thread::spawn(move || write_pipe(&fd, &data));
             }

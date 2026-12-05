@@ -239,9 +239,9 @@ fn announce_change(connection: &gio::DBusConnection) {
 /// The copied content, its formatted versions and the source app of a D-Bus call.
 fn parse_call(method: &str, params: &glib::Variant) -> Option<(Content, Vec<Format>, String)> {
     match method {
-        "AddText" => params
-            .get::<(String, String)>()
-            .map(|(text, source_app)| (Content::Text(text), Vec::new(), source_app)),
+        "AddText" => {
+            params.get::<(String, String)>().map(|(text, source_app)| (Content::Text(text), Vec::new(), source_app))
+        }
         "AddFormattedText" => {
             let text = params.try_child_value(0)?.get::<String>()?;
             let entries = params.try_child_value(1)?;
