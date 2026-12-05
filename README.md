@@ -274,6 +274,20 @@ Hyprland with a Lua config, in the window rule:
 The compositor places the popup before its preview pane opens, so near the
 edges of the screen part of it can end up off screen.
 
+Dark mode: Laccy uses libadwaita, which follows the dark or light setting from
+the desktop's settings portal. It doesn't follow GTK themes. Niri's default
+portal (`xdg-desktop-portal-gnome`) supports this. On Sway and Hyprland,
+install `xdg-desktop-portal-gtk` as well, because the wlroots and Hyprland
+portals don't report the setting. Both portals read GNOME's setting, so switch
+to dark with:
+
+```
+gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+```
+
+Without such a portal, Laccy stays light. To change its colours further, use
+`~/.config/gtk-4.0/gtk.css`.
+
 Differences from GNOME:
 
 - There's no top bar icon. Open [Preferences](#preferences) with **Ctrl+,**
