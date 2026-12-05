@@ -215,17 +215,18 @@ and its text cursor doesn't blink, because the fade redraws the whole popup
 every frame.
 
 The popup renders with GTK's Cairo renderer instead of the GPU. Measured on
-GNOME 50 with 200 items (median of warm launches):
+GNOME 51 (GTK 4.24, Intel graphics) with 200 items, median of 8 warm launches,
+startup CPU being the CPU time used in the popup's first second:
 
 | Renderer | Startup CPU | Resident memory | Private memory |
 |---|---|---|---|
-| Vulkan (GTK default) | 515 ms | 180 MB | 54 MB |
-| OpenGL | 415 ms | 150 MB | 43 MB |
-| **Cairo (Laccy default)** | **300 ms** | **60 MB** | **17 MB** |
+| Vulkan (GTK default) | 320 ms | 170 MB | 43 MB |
+| OpenGL | 285 ms | 159 MB | 43 MB |
+| **Cairo (Laccy default)** | **215 ms** | **62 MB** | **18 MB** |
 
-Set `GSK_RENDERER` to override it. `laccyd` uses about 9 MB resident, 0.7 MB private.
+Set `GSK_RENDERER` to override it. `laccyd` uses about 10 MB resident, 1 MB private.
 Copied images pass through it, so after large ones it keeps up to about two
-images' worth of buffers: 12 MB more private memory after 6 MB screenshots.
+images' worth of buffers: 11 MB more private memory after 6 MB images.
 
 **Privacy:** copies marked as secret by password managers
 (`x-kde-passwordManagerHint`) are never recorded, and you can ignore copies
