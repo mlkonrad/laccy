@@ -21,7 +21,7 @@ Package: laccy
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Suggests: gnome-shell-extension-laccy
-Description: Lightweight, keyboard-first clipboard manager for GNOME
+Description: Lightweight, keyboard-first clipboard manager for GNOME and Wayland
  Laccy records text, images and files you copy, and opens a popup to search
  your history and copy an item again.
  .

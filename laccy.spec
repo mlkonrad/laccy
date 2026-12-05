@@ -11,7 +11,7 @@
 Name:           laccy
 Version:        0.1.9
 Release:        1%{?dist}
-Summary:        Lightweight, keyboard-first clipboard manager for GNOME
+Summary:        Lightweight, keyboard-first clipboard manager for GNOME and Wayland
 
 # Laccy is MIT. The binaries also link crates from crates.io, which are
 # under MIT, Apache-2.0 or both, and SQLite, which is public domain.
@@ -35,7 +35,8 @@ BuildRequires:  /usr/bin/glib-compile-schemas
 Recommends:     (gnome-shell-extension-laccy = %{version}-%{release} if gnome-shell)
 
 %description
-Laccy is a lightweight, keyboard-first clipboard manager for GNOME.
+Laccy is a lightweight, keyboard-first clipboard manager for GNOME and
+Wayland compositors such as Sway, Hyprland and Niri.
 It records text, images and files you copy, and opens a popup to search your
 history and copy an item again.
 
