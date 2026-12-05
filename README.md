@@ -176,29 +176,36 @@ See the [roadmap](#roadmap).
 ## How it works
 
 GNOME doesn't let regular apps watch the clipboard, register global shortcuts
-or type keys. Laccy is therefore three small parts:
+or type keys. On GNOME, Laccy is therefore three small parts:
 
 ```
  GNOME Shell extension (JS, runs inside gnome-shell)
-   ├─ clipboard changed ──AddText/AddImage/AddFiles──▶ laccyd (Rust, no UI)
+   ├─ clipboard changed ──AddText/AddFormattedText/AddImage/AddFiles──▶ laccyd (Rust, no UI)
    │                                   └─ SQLite ~/.local/share/laccy/history.db
    ├─ top bar menu and label ──Clear/Latest──▶ laccyd
    ├─ your shortcut ──launches──▶ laccy popup (Rust, GTK 4 + libadwaita)
    │                                   └─ reads the same database, reloads on laccyd's HistoryChanged
-   └─ ◀──SetClipboard/SetContent── laccy, when an item is picked
+   └─ ◀──SetClipboard/SetContent/Paste/ClearClipboard── laccy, when an item is picked
         sets the clipboard, then sends Ctrl+V if asked
 ```
+
+On [Sway, Hyprland, Niri and other Wayland compositors](#sway-hyprland-niri-and-other-wayland-compositors),
+`laccy-wayland` takes the extension's place: it watches the clipboard through
+`ext-data-control-v1` and pastes through a virtual keyboard, offering the same
+D-Bus methods. Your compositor launches `laccy` on the shortcut instead.
 
 | Part | Where | Role |
 |---|---|---|
 | `extension/laccy@mlkonrad.github.com` | inside gnome-shell | Watches the clipboard, handles the shortcut, sets the clipboard and pastes |
+| `crates/laccy-wayland` | background, started by your compositor | Does the extension's clipboard work outside GNOME |
 | `crates/laccyd` | background, D-Bus activated | Stores copies; only glib and SQLite, no GTK |
 | `crates/laccy` | runs only while a window is open | The popup (search, pick, pin, delete) and the preferences window |
 | `crates/laccy-core` | library | History database, search, settings, D-Bus names |
 
 **Keeping it lightweight:** no GTK process runs while the popup is hidden.
 `laccy` starts on the shortcut and exits when it closes, `laccyd` is the only
-thing that stays running (except after you pick [formatted text](#images-files-and-formatted-text)),
+thing that stays running besides the extension or `laccy-wayland` (except after
+you pick [formatted text](#images-files-and-formatted-text)),
 and the popup loads only a 10,000-character excerpt
 of each item. Images show as small thumbnails, made once when they're copied
 by a `laccy --thumbnail` process that exits right away (image decoders hold on
@@ -221,11 +228,13 @@ Copied images pass through it, so after large ones it keeps up to about two
 images' worth of buffers: 12 MB more private memory after 6 MB screenshots.
 
 **Privacy:** copies marked as secret by password managers
-(`x-kde-passwordManagerHint`) are never recorded, and you can ignore whole
-apps or copies matching a pattern, like API keys (see [Preferences](#preferences)).
-You can also pause recording, or skip just the next copy, from the
-[top bar icon](#top-bar-icon). Nothing is recorded while the
-screen is locked, because GNOME disables extensions then. History never
+(`x-kde-passwordManagerHint`) are never recorded, and you can ignore copies
+matching a pattern, like API keys. On GNOME you can also ignore whole apps,
+or record only the apps you list (see [Preferences](#preferences)); elsewhere
+Laccy can't tell which app copied something. You can pause recording in
+Preferences, and on GNOME pause it or skip just the next copy from the
+[top bar icon](#top-bar-icon). On GNOME nothing is recorded while the screen
+is locked, because GNOME disables extensions then. History never
 leaves your machine. Deleted and cleared items are overwritten with zeros in
 the history file (SQLite's `secure_delete`), so they can't be recovered from
 it afterwards. The history file and its folder can only be read by you
@@ -233,11 +242,13 @@ it afterwards. The history file and its folder can only be read by you
 
 **Security:** any program on the session bus can call D-Bus methods, so each
 side checks who is calling. laccyd only answers GNOME Shell (the owner of
-`org.gnome.Shell`), so other programs can't add fake items, read the latest
-copy or clear the history. The extension only sets the clipboard or pastes
-for a process running the `laccy` binary that Laccy's desktop file launches,
-so other programs can't use it to replace what you copied or type into
-the focused app.
+`org.gnome.Shell`) or a process running the `laccy-wayland` binary installed
+next to it, so other programs can't add fake items, read the latest copy or
+clear the history. The extension only sets the clipboard or pastes for a
+process running the `laccy` binary that Laccy's desktop file launches, and
+`laccy-wayland` only for the `laccy` binary installed next to it, so other
+programs can't use them to replace what you copied or type into the focused
+app.
 
 ## Images, files and formatted text
 
