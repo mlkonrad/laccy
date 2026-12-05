@@ -341,3 +341,15 @@ async fn call_daemon(
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The XML spells out the interface name; `export` expects it to match.
+    #[test]
+    fn introspection_declares_the_interface() {
+        let node = gio::DBusNodeInfo::for_xml(INTROSPECTION).unwrap();
+        assert!(node.lookup_interface(WAYLAND_INTERFACE).is_some());
+    }
+}

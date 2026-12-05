@@ -345,6 +345,13 @@ fn release_memory(history: &History) {
 mod tests {
     use super::*;
 
+    /// The XML spells out the interface name; `register` expects it to match.
+    #[test]
+    fn introspection_declares_the_interface() {
+        let node = gio::DBusNodeInfo::for_xml(INTROSPECTION).unwrap();
+        assert!(node.lookup_interface(DAEMON_INTERFACE).is_some());
+    }
+
     #[test]
     fn parses_every_method() {
         let text = ("hi", "a.desktop").to_variant();

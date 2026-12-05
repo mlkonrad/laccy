@@ -10,7 +10,7 @@ pub use rusqlite::{Error, Result};
 
 /// Characters of each item loaded for listing and searching. The full text is
 /// only read when an item is picked, so huge copies don't slow the popup down.
-pub const EXCERPT_CHARS: usize = 10_000;
+pub(crate) const EXCERPT_CHARS: usize = 10_000;
 
 /// The keys pinned items get, in the order they're handed out: Ctrl plus the
 /// key picks the item in the popup. Letters the search field uses with Ctrl
@@ -114,7 +114,7 @@ impl PinPosition {
 pub struct Item {
     pub id: i64,
     pub kind: Kind,
-    /// The first [`EXCERPT_CHARS`] characters of the text. For files, their
+    /// The first `EXCERPT_CHARS` characters of the text. For files, their
     /// URIs, one per line. Empty for images.
     pub excerpt: String,
     pub source_app: Option<String>,
@@ -220,6 +220,7 @@ impl History {
         Self::init(Connection::open(path)?)
     }
 
+    #[cfg(test)]
     pub fn open_in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)
     }

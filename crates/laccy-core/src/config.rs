@@ -11,8 +11,8 @@ use gio::prelude::*;
 use crate::history::{Content, Format, PinPosition, SortOrder};
 use crate::{FORMAT_MIME_TYPES, files, search};
 
-pub const SCHEMA_ID: &str = "org.gnome.shell.extensions.laccy";
-pub const EXTENSION_UUID: &str = "laccy@mlkonrad.github.com";
+pub(crate) const SCHEMA_ID: &str = "org.gnome.shell.extensions.laccy";
+pub(crate) const EXTENSION_UUID: &str = "laccy@mlkonrad.github.com";
 
 pub const TOGGLE_SHORTCUT_KEY: &str = "laccy-toggle-shortcut";
 pub const PASTE_AUTOMATICALLY_KEY: &str = "paste-automatically";
@@ -28,9 +28,9 @@ pub const PAUSED_KEY: &str = "paused";
 pub const RECORD_TEXT_KEY: &str = "record-text";
 pub const RECORD_IMAGES_KEY: &str = "record-images";
 pub const RECORD_FILES_KEY: &str = "record-files";
-pub const MAX_ITEM_BYTES_KEY: &str = "max-item-bytes";
+pub(crate) const MAX_ITEM_BYTES_KEY: &str = "max-item-bytes";
 /// Also read by the extension, so it doesn't send the daemon images it would drop.
-pub const MAX_IMAGE_BYTES_KEY: &str = "max-image-bytes";
+pub(crate) const MAX_IMAGE_BYTES_KEY: &str = "max-image-bytes";
 pub const SEARCH_MODE_KEY: &str = "search-mode";
 pub const SORT_BY_KEY: &str = "sort-by";
 pub const PIN_TO_KEY: &str = "pin-to";
@@ -192,7 +192,7 @@ impl Config {
 
     /// Whether copies from `app_id` are dropped. An empty ID is an app that
     /// couldn't be told, which is only dropped with `ignore_unlisted_apps`.
-    pub fn is_ignored(&self, app_id: &str) -> bool {
+    pub(crate) fn is_ignored(&self, app_id: &str) -> bool {
         let listed = !app_id.is_empty() && self.ignored_apps.iter().any(|ignored| ignored == app_id);
         listed != self.ignore_unlisted_apps
     }

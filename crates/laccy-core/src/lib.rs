@@ -13,8 +13,8 @@ pub const APP_ID: &str = "io.github.mlkonrad.Laccy";
 
 /// Largest image thumbnail, in pixels. The popup shows thumbnails at half
 /// this size, so they stay sharp on screens scaled to 200%.
-pub const THUMBNAIL_MAX_WIDTH: i32 = 640;
-pub const THUMBNAIL_MAX_HEIGHT: i32 = 96;
+pub(crate) const THUMBNAIL_MAX_WIDTH: i32 = 640;
+pub(crate) const THUMBNAIL_MAX_HEIGHT: i32 = 96;
 /// How many thumbnail pixels the popup draws per logical pixel.
 pub const THUMBNAIL_SCALE: i32 = 2;
 
@@ -69,14 +69,14 @@ pub const PICKED_MIME_TYPE: &str = "application/x-laccy-picked";
 
 /// Exported by the GNOME Shell extension from inside the gnome-shell process.
 pub const SHELL_BUS_NAME: &str = "org.gnome.Shell";
-pub const SHELL_OBJECT_PATH: &str = "/org/gnome/Shell/Extensions/Laccy";
-pub const SHELL_INTERFACE: &str = "org.gnome.Shell.Extensions.Laccy";
+pub(crate) const SHELL_OBJECT_PATH: &str = "/org/gnome/Shell/Extensions/Laccy";
+pub(crate) const SHELL_INTERFACE: &str = "org.gnome.Shell.Extensions.Laccy";
 
 /// Exported by `laccy-wayland`, which does the extension's clipboard work on
 /// Wayland compositors other than GNOME, such as Sway, Hyprland and Niri.
 pub const WAYLAND_BUS_NAME: &str = "io.github.mlkonrad.Laccy.Wayland";
 pub const WAYLAND_OBJECT_PATH: &str = "/io/github/mlkonrad/Laccy/Wayland";
-/// Has the same methods as [`SHELL_INTERFACE`].
+/// Has the same methods as `SHELL_INTERFACE`.
 pub const WAYLAND_INTERFACE: &str = "io.github.mlkonrad.Laccy.Clipboard1";
 /// The binary of `laccy-wayland`, next to `laccyd`, which records its copies.
 pub const WAYLAND_BINARY: &str = "laccy-wayland";
@@ -296,7 +296,7 @@ pub fn hex_color(text: &str) -> Option<[u8; 4]> {
 }
 
 /// Characters of the latest copy shown next to the top bar icon.
-pub const LATEST_COPY_CHARS: usize = 20;
+pub(crate) const LATEST_COPY_CHARS: usize = 20;
 
 /// The label of `item` next to the top bar icon: the start of its text, the
 /// names of its files, or "Image".
