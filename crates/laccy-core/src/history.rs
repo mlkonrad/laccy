@@ -212,7 +212,7 @@ const FREE_SPACE_KEPT: i64 = 1024 * 1024;
 
 impl History {
     /// Opens the history at its default location, creating the directory if
-    /// needed. Only the user may read it, see [`make_private`].
+    /// needed. Only the user may read it, see `make_private`.
     pub fn open_default() -> std::result::Result<Self, Box<dyn std::error::Error>> {
         let path = crate::history_path();
         make_private(&path)?;
@@ -286,7 +286,7 @@ impl History {
 
     /// Records a copy. Copying something that is already in the history moves
     /// it to the top. The oldest unpinned items beyond `history_size` are
-    /// removed, except after `history_size` was lowered: see [`kept_size`].
+    /// removed, except after `history_size` was lowered: see `kept_size`.
     pub fn add(&mut self, content: &Content, source_app: Option<&str>, history_size: usize) -> Result<i64> {
         let (kind, text, mime_type, data) = match content {
             Content::Text(text) => (Kind::Text, text.clone(), None, &[][..]),
