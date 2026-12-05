@@ -7,7 +7,7 @@
 # wrapper would run a renamed copy. LACCY_SCHEMA_DIR tells the app where
 # its settings schema is instead.
 {
-  description = "Lightweight, keyboard-first clipboard manager for GNOME and Wayland compositors";
+  description = "Lightweight, keyboard-first clipboard manager for GNOME and Wayland";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -93,7 +93,7 @@
           '';
 
           meta = meta // {
-            description = "Lightweight, keyboard-first clipboard manager for GNOME and Wayland compositors";
+            description = "Lightweight, keyboard-first clipboard manager for GNOME and Wayland";
             mainProgram = "laccy";
           };
         };

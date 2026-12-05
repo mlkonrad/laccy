@@ -11,7 +11,7 @@
 pkgname=laccy
 pkgver=0.1.9
 pkgrel=1
-pkgdesc='Lightweight, keyboard-first clipboard manager for Wayland'
+pkgdesc='Lightweight, keyboard-first clipboard manager for GNOME and Wayland'
 arch=(x86_64 aarch64)
 url='https://github.com/mlkonrad/laccy'
 license=(MIT)
