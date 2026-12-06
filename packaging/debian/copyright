@@ -12,7 +12,7 @@ Copyright: The authors of each crate, as listed in its Cargo.toml
 License: MIT or Apache-2.0, and others
  The crates from crates.io that Laccy is built with, bundled because
  Launchpad builds without network access. Each crate states its license in
- its Cargo.toml and license files. For Laccy 0.1.9 they are under MIT,
+ its Cargo.toml and license files. For Laccy 0.1.10 they are under MIT,
  Apache-2.0 or both, except foldhash (Zlib), target-lexicon
  (Apache-2.0 WITH LLVM-exception), one crate under Unlicense OR MIT and
  one that adds Unicode-3.0. libsqlite3-sys bundles SQLite, which is in the

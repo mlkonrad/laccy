@@ -9,7 +9,7 @@
 %global debug_package %{nil}
 
 Name:           laccy
-Version:        0.1.9
+Version:        0.1.10
 Release:        1%{?dist}
 Summary:        Lightweight, keyboard-first clipboard manager for GNOME and Wayland
 
@@ -111,6 +111,14 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.mlkonrad.La
 %{_datadir}/gnome-shell/extensions/%{uuid}/
 
 %changelog
+* Sun Dec 06 2026 Marlon Konrad <mlkonrad@users.noreply.github.com> - 0.1.10-1
+- Undo a deleted item from the toast or with Ctrl+Z
+- Search only images, files or text with image:, file: and text:
+- Optionally forget unpinned items after 1 to 90 days
+- laccy --list, --copy and --paste for scripts
+- Export and import pinned items in Preferences
+- New app icon
+
 * Tue Dec 01 2026 Marlon Konrad <mlkonrad@users.noreply.github.com> - 0.1.9-1
 - More compact popup: rows sit closer together, so more items fit on screen
 
