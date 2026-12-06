@@ -10,11 +10,31 @@
 //!   PCRE2), where `^` and `$` also match at line breaks. History order is kept.
 //! - [`Mode::Mixed`]: exact, then regex, then fuzzy, keeping the
 //!   results of the first that finds anything. An invalid pattern finds nothing.
+//!
+//! A query starting with `image:`, `file:` or `text:` lists only that kind of
+//! item, see [`split_kind_prefix`].
 
 use std::cmp::Reverse;
 use std::ops::Range;
 
 use gio::glib;
+
+use crate::history::Kind;
+
+/// The prefixes that limit a search to one kind of item.
+const KIND_PREFIXES: [(&str, Kind); 3] = [("image:", Kind::Image), ("file:", Kind::Files), ("text:", Kind::Text)];
+
+/// Splits a kind prefix off the very start of `query`, in any case, and the
+/// spaces after it. The rest is searched as usual; empty, it lists every item
+/// of that kind. A leading space searches for the prefix as text instead.
+pub fn split_kind_prefix(query: &str) -> (Option<Kind>, &str) {
+    for (prefix, kind) in KIND_PREFIXES {
+        if query.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix)) {
+            return (Some(kind), query[prefix.len()..].trim_start());
+        }
+    }
+    (None, query)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -309,6 +329,26 @@ mod tests {
     fn run(items: &[&str], query: &str, mode: Mode) -> Vec<usize> {
         let haystacks: Vec<String> = items.iter().map(|item| normalize(item, mode)).collect();
         rank(&haystacks, query, mode).unwrap().0
+    }
+
+    #[test]
+    fn kind_prefixes_split_off_the_start() {
+        assert_eq!(split_kind_prefix("image:"), (Some(Kind::Image), ""));
+        assert_eq!(split_kind_prefix("file: .pdf"), (Some(Kind::Files), ".pdf"));
+        assert_eq!(split_kind_prefix("text:hello world"), (Some(Kind::Text), "hello world"));
+        assert_eq!(split_kind_prefix("IMAGE:  x"), (Some(Kind::Image), "x"));
+        assert_eq!(split_kind_prefix("File:a"), (Some(Kind::Files), "a"));
+    }
+
+    #[test]
+    fn kind_prefixes_only_count_at_the_very_start() {
+        assert_eq!(split_kind_prefix(" image:"), (None, " image:"));
+        assert_eq!(split_kind_prefix("an image:"), (None, "an image:"));
+        assert_eq!(split_kind_prefix("images:"), (None, "images:"));
+        assert_eq!(split_kind_prefix("image"), (None, "image"));
+        assert_eq!(split_kind_prefix(""), (None, ""));
+        // Not a character boundary at the prefix's length.
+        assert_eq!(split_kind_prefix("\u{e9}\u{e9}\u{e9}"), (None, "\u{e9}\u{e9}\u{e9}"));
     }
 
     #[test]

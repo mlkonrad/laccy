@@ -258,6 +258,7 @@ Laccy's history).
 | Your shortcut (none by default) | Open or close Laccy |
 | Your shortcut again, its modifiers still held | Select the next item; letting go picks it |
 | Type anything | Search |
+| `image:`, `file:` or `text:` first | Search only images, files or text (start with a space to search for the word itself) |
 | ↑ / ↓ | Move the selection |
 | Enter / click | Copy the item (and paste it, if Paste Automatically is on) |
 | Alt+Enter | The opposite of Enter: copy and paste, or copy only |

@@ -681,7 +681,18 @@ impl Popup {
         let haystacks = self.haystacks.borrow();
         let query = self.search.text();
         let mode = self.config.search_mode;
-        let (ranked, matched_mode) = match search::rank(&haystacks, &query, mode) {
+        // Ranks the items of the kind a prefix like "image:" asks for by the
+        // rest of the query, giving their indices in `objects`.
+        let run = |query: &str| {
+            let (kind, rest) = search::split_kind_prefix(query);
+            let of_kind: Vec<usize> = (0..objects.len())
+                .filter(|&index| kind.is_none_or(|kind| objects[index].borrow::<Item>().kind == kind))
+                .collect();
+            let kind_haystacks: Vec<&str> = of_kind.iter().map(|&index| haystacks[index].as_str()).collect();
+            search::rank(&kind_haystacks, rest, mode)
+                .map(|(ranked, mode)| (ranked.into_iter().map(|index| of_kind[index]).collect::<Vec<_>>(), mode, kind))
+        };
+        let (ranked, matched_mode, kind) = match run(&query) {
             Ok(ranked) => {
                 self.valid_query.replace(query.to_string());
                 self.search.remove_css_class("error");
@@ -692,16 +703,18 @@ impl Popup {
             Err(err) => {
                 self.search.add_css_class("error");
                 self.search.set_tooltip_text(Some(err.message()));
-                search::rank(&haystacks, &self.valid_query.borrow(), mode).unwrap_or((Vec::new(), mode))
+                run(&self.valid_query.borrow()).unwrap_or((Vec::new(), mode, None))
             }
         };
+        let valid_query = self.valid_query.borrow().clone();
+        let (_, searched) = search::split_kind_prefix(&valid_query);
         let mut matches: Vec<glib::BoxedAnyObject> = ranked.into_iter().map(|index| objects[index].clone()).collect();
         // GTK builds a row for each of the first ~200 items, on screen or not.
         // Building them all before the popup first shows delays it by about
         // 40 ms, so until then only a screenful is listed.
         // Without a search the newest unpinned item is selected, as the
         // shortcut's cycling starts there, also below many pinned items.
-        let first = if query.is_empty() {
+        let first = if searched.is_empty() {
             matches.iter().position(|object| !object.borrow::<Item>().pinned).unwrap_or(0)
         } else {
             0
@@ -714,7 +727,7 @@ impl Popup {
         self.deferred_rows.replace(deferred);
         // Rows bound by the splice highlight this query and show these
         // shortcuts; rows GTK keeps bound are updated after.
-        self.rows.query.replace(self.valid_query.borrow().clone());
+        self.rows.query.replace(searched.to_owned());
         self.rows.mode.set(matched_mode);
         self.rows.numbered.replace(
             matches
@@ -727,10 +740,13 @@ impl Popup {
                 .collect(),
         );
         // Search results are listed best first, pinned or not, so only the
-        // full list is split; the sort is stable, so it moves nothing.
-        let split = query.is_empty() && {
+        // full list, or all items of a kind, is split; the sort is stable, so
+        // it moves nothing.
+        let split = searched.is_empty() && {
             let pinned = |object: &glib::BoxedAnyObject| object.borrow::<Item>().pinned;
-            objects.iter().any(pinned) && !objects.iter().all(pinned)
+            let deferred = self.deferred_rows.borrow();
+            let listed = || matches.iter().chain(deferred.iter());
+            listed().any(pinned) && !listed().all(pinned)
         };
         self.sections.set_section_sorter(split.then(|| pin_sorter(self.config.pin_to)).as_ref());
         self.store.splice(0, self.store.n_items(), &matches);
@@ -740,7 +756,13 @@ impl Popup {
             self.empty.set_title("No Clipboard History");
             self.empty.set_description(Some("Copied text, images and files will show up here"));
         } else {
-            self.empty.set_title("No Results");
+            let none_of_kind = searched.is_empty().then_some(kind).flatten();
+            self.empty.set_title(match none_of_kind {
+                Some(Kind::Image) => "No Images",
+                Some(Kind::Files) => "No Files",
+                Some(Kind::Text) => "No Text",
+                None => "No Results",
+            });
             self.empty.set_description(None);
         }
         self.stack.set_visible_child_name(if matches.is_empty() { "empty" } else { "items" });
