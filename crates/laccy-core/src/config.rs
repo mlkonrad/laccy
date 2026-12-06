@@ -233,6 +233,24 @@ impl Config {
         }
     }
 
+    /// Whether an imported pinned item's `content` may be stored: the checks
+    /// of [`Config::should_record`] on the content itself, but not the ones on
+    /// what to record (apps, patterns, kinds), since the user picked these
+    /// items. An image also needs a thumbnail before it's stored.
+    pub fn can_import(&self, content: &Content) -> bool {
+        match content {
+            Content::Text(text) => !text.trim().is_empty() && text.len() <= self.max_item_bytes,
+            Content::Files(uris) => {
+                !uris.is_empty()
+                    && uris.iter().map(String::len).sum::<usize>() <= self.max_item_bytes
+                    && uris.iter().all(|uri| files::path(uri).is_some())
+            }
+            Content::Image { mime_type, data } => {
+                crate::is_image_of_type(mime_type, data) && data.len() <= self.max_image_bytes
+            }
+        }
+    }
+
     /// Whether any ignored pattern matches somewhere in `text`. Invalid patterns
     /// match nothing.
     fn matches_ignored_pattern(&self, text: &str) -> bool {
@@ -548,5 +566,26 @@ mod tests {
             settings.set_string(PIN_TO_KEY, position.name()).unwrap();
             assert_eq!(Config::from_settings(&settings).pin_to, position);
         }
+    }
+
+    #[test]
+    fn imports_skip_the_recording_rules_but_not_the_checks() {
+        let config = Config {
+            record_text: false,
+            record_images: false,
+            ignored_patterns: vec!["secret".to_owned()],
+            max_item_bytes: 10,
+            max_image_bytes: 12,
+            ..Config::default()
+        };
+        assert!(config.can_import(&Content::Text("my secret".to_owned())));
+        assert!(!config.can_import(&Content::Text("  \n".to_owned())));
+        assert!(!config.can_import(&Content::Text("far too long".to_owned())));
+        assert!(config.can_import(&Content::Files(vec!["file:///a".to_owned()])));
+        assert!(!config.can_import(&Content::Files(vec!["https://a".to_owned()])));
+        let image = |data: &[u8]| Content::Image { mime_type: "image/png".to_owned(), data: data.to_vec() };
+        assert!(config.can_import(&image(b"\x89PNG\r\n\x1a\nabc")));
+        assert!(!config.can_import(&image(b"/* XPM */")));
+        assert!(!config.can_import(&image(b"\x89PNG\r\n\x1a\nabcdefgh")));
     }
 }

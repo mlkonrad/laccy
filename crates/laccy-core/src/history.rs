@@ -142,6 +142,15 @@ pub struct Format {
     pub data: Vec<u8>,
 }
 
+/// A pinned item as exported to a file, see [`crate::pins`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinnedItem {
+    pub content: Content,
+    pub name: Option<String>,
+    /// Formatted versions of a text item.
+    pub formats: Vec<Format>,
+}
+
 const SCHEMA_V1: &str = "
 CREATE TABLE IF NOT EXISTS items (
     id           INTEGER PRIMARY KEY,
@@ -606,6 +615,110 @@ impl History {
         // process reading at that moment only delays it to a later checkpoint.
         self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(removed)
+    }
+
+    /// Every pinned item, in the order they were pinned, with its name and
+    /// formats. Keys are left out: imports hand out their own.
+    pub fn pinned_for_export(&self) -> Result<Vec<PinnedItem>> {
+        let pinned: Vec<(i64, Content, Option<String>)> = self
+            .conn
+            .prepare(
+                "SELECT id, kind, text, mime_type, data, name FROM items
+                 WHERE pinned_at IS NOT NULL ORDER BY pinned_at, id",
+            )?
+            .query_map([], |row| {
+                let content = match Kind::from_i64(row.get(1)?) {
+                    Kind::Text => Content::Text(row.get(2)?),
+                    Kind::Files => Content::Files(row.get::<_, String>(2)?.lines().map(str::to_owned).collect()),
+                    Kind::Image => Content::Image {
+                        mime_type: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                        data: row.get::<_, Option<Vec<u8>>>(4)?.unwrap_or_default(),
+                    },
+                };
+                Ok((row.get(0)?, content, row.get(5)?))
+            })?
+            .collect::<Result<_>>()?;
+        pinned
+            .into_iter()
+            .map(|(id, content, name)| {
+                let formats = if matches!(content, Content::Text(_)) { self.formats(id)? } else { Vec::new() };
+                Ok(PinnedItem { content, name, formats })
+            })
+            .collect()
+    }
+
+    /// Adds `pins`, each with the PNG thumbnail of an image, as pinned items,
+    /// in one transaction. An item already in the history is pinned instead,
+    /// keeping its name if it has one, as [`History::add`] keeps a copied
+    /// duplicate. Newly pinned items get the free keys in order and are
+    /// pinned in the order given. Returns how many items are pinned from `pins`.
+    pub fn import_pins(&self, pins: &[(PinnedItem, Option<Vec<u8>>)]) -> Result<usize> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let mut keys = free_pin_keys(&tx)?.into_iter();
+        let latest_pin: i64 = tx.query_row("SELECT COALESCE(MAX(pinned_at), 0) FROM items", [], |row| row.get(0))?;
+        let mut pinned_at = now_millis().max(latest_pin + 1);
+        let mut imported = 0;
+        for (pin, thumbnail) in pins {
+            let (kind, text, mime_type, data) = match &pin.content {
+                Content::Text(text) => (Kind::Text, text.clone(), None, &[][..]),
+                Content::Files(uris) => (Kind::Files, uris.join("\n"), None, &[][..]),
+                Content::Image { mime_type, data } => (Kind::Image, String::new(), Some(mime_type.as_str()), &data[..]),
+            };
+            // Hashed and matched as `add` does, so copying the item later finds it.
+            let hash = content_hash(text.as_bytes()) ^ content_hash(data);
+            let name = pin.name.as_deref().map(str::trim).filter(|name| !name.is_empty());
+            let existing: Option<(i64, bool)> = tx
+                .query_row(
+                    "SELECT id, pinned_at IS NOT NULL FROM items
+                     WHERE hash = ?1 AND kind = ?2 AND text = ?3 AND COALESCE(data, x'') = ?4",
+                    params![hash, kind as i64, text, data],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            match existing {
+                Some((id, true)) => {
+                    tx.execute("UPDATE items SET name = COALESCE(name, ?2) WHERE id = ?1", params![id, name])?;
+                }
+                Some((id, false)) => {
+                    tx.execute(
+                        "UPDATE items SET pinned_at = ?2, pin_key = ?3, name = ?4 WHERE id = ?1",
+                        params![id, pinned_at, keys.next().map(String::from), name],
+                    )?;
+                    pinned_at += 1;
+                }
+                None => {
+                    let now = next_timestamp(&tx)?;
+                    tx.execute(
+                        "INSERT INTO items (kind, text, mime_type, data, hash, first_copied, last_copied,
+                                            pinned_at, pin_key, name, thumbnail)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?10)",
+                        params![
+                            kind as i64,
+                            text,
+                            mime_type,
+                            (!data.is_empty()).then_some(data),
+                            hash,
+                            now,
+                            pinned_at,
+                            keys.next().map(String::from),
+                            name,
+                            thumbnail,
+                        ],
+                    )?;
+                    pinned_at += 1;
+                    let id = tx.last_insert_rowid();
+                    for format in &pin.formats {
+                        tx.execute(
+                            "INSERT OR REPLACE INTO formats (item_id, mime_type, data) VALUES (?1, ?2, ?3)",
+                            params![id, format.mime_type, format.data],
+                        )?;
+                    }
+                }
+            }
+            imported += 1;
+        }
+        tx.commit()?;
+        Ok(imported)
     }
 }
 
@@ -1364,6 +1477,54 @@ mod tests {
         history.edit_pin(image_id, "Logo", None, Some("text")).unwrap();
         assert_eq!(history.content(image_id).unwrap(), Some(image(b"png")));
         assert_eq!(pin(&history, image_id), (Some("Logo".into()), None));
+    }
+
+    #[test]
+    fn exported_pins_import_into_another_history() {
+        let mut source = History::open_in_memory().unwrap();
+        let greeting = source.add(&text("hello"), None, 10).unwrap();
+        source.set_formats(greeting, &[html("<b>hello</b>")]).unwrap();
+        let logo = source.add(&image(b"\x89PNG logo"), None, 10).unwrap();
+        let files = source.add(&Content::Files(vec!["file:///a".into(), "file:///b".into()]), None, 10).unwrap();
+        source.add(&text("not pinned"), None, 10).unwrap();
+        for id in [greeting, logo, files] {
+            source.set_pinned(id, true).unwrap();
+        }
+        source.edit_pin(greeting, "Greeting", None, None).unwrap();
+        let exported = source.pinned_for_export().unwrap();
+        assert_eq!(exported.len(), 3);
+        assert_eq!(exported[0].formats, [html("<b>hello</b>")]);
+
+        let mut target = History::open_in_memory().unwrap();
+        // Already pinned with its own key, and already copied but not pinned.
+        let taken = target.add(&text("taken"), None, 10).unwrap();
+        target.set_pinned(taken, true).unwrap();
+        let copied = target.add(&Content::Files(vec!["file:///a".into(), "file:///b".into()]), None, 10).unwrap();
+        let pins: Vec<_> = exported.into_iter().map(|pin| (pin, Some(b"thumb".to_vec()))).collect();
+        assert_eq!(target.import_pins(&pins).unwrap(), 3);
+
+        let items = target.items(SortOrder::LastCopied, PinPosition::Top).unwrap();
+        let summary: Vec<_> =
+            items.iter().map(|item| (item.kind, item.pinned, item.pin_key, item.name.as_deref())).collect();
+        assert_eq!(
+            summary,
+            [
+                (Kind::Text, true, Some('b'), None),
+                (Kind::Text, true, Some('d'), Some("Greeting")),
+                (Kind::Image, true, Some('e'), None),
+                (Kind::Files, true, Some('f'), None),
+            ]
+        );
+        assert_eq!(items[3].id, copied, "the copied duplicate is pinned, not added again");
+        assert_eq!(target.formats(items[1].id).unwrap(), [html("<b>hello</b>")]);
+        assert_eq!(target.content(items[2].id).unwrap(), Some(image(b"\x89PNG logo")));
+        assert_eq!(target.thumbnail(items[2].id).unwrap().as_deref(), Some(&b"thumb"[..]));
+        // Copying an imported item finds it.
+        assert_eq!(target.add(&text("hello"), None, 10).unwrap(), items[1].id);
+
+        // Importing again changes nothing but keeps every item pinned.
+        assert_eq!(target.import_pins(&pins).unwrap(), 3);
+        assert_eq!(target.items(SortOrder::LastCopied, PinPosition::Top).unwrap().len(), 4);
     }
 
     #[test]

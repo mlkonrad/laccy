@@ -4,6 +4,7 @@
 pub mod config;
 pub mod files;
 pub mod history;
+pub mod pins;
 pub mod search;
 
 use std::path::PathBuf;

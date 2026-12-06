@@ -509,6 +509,7 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
     settings.bind(CLEAR_SYSTEM_CLIPBOARD_KEY, &clipboard_row, "active").build();
     privacy_group.add(&clipboard_row);
     page.add(&privacy_group);
+    page.add(&crate::pins::group(settings));
 
     page
 }

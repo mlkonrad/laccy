@@ -5,6 +5,7 @@
 //! copied (see `popup::offer_formatted`).
 
 mod cli;
+mod pins;
 mod popup;
 mod preferences;
 mod thumbnail;

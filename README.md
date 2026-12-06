@@ -308,6 +308,7 @@ Open them with **Ctrl+,** in the popup, from the top bar menu, or with
   app icons, the top bar icon and latest copy, and the preview delay.
 - **History:** history size (200 by default), sort order, whether pinned items
   go at the top or bottom, and which kinds of copies to save.
+- **History, Pinned Items:** export pinned items to a `.laccy-pins` file and import them on another computer.
 - **History, Privacy:** pause recording, ignored apps (or only listed apps), ignored
   patterns such as `(?i)^sk-` for API keys, forget unpinned items after 1 to 90
   days, clear history on logout, and clear the clipboard too when clearing history.
