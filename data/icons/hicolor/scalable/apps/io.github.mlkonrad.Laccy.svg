@@ -1,31 +1,39 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Laccy</title>
   <defs>
-    <linearGradient id="linear-gradient-1" x1="64" y1="14" x2="64" y2="114" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5e5c64"/>
-      <stop offset="1" stop-color="#3d3846"/>
+    <linearGradient id="board" x1="64" y1="14" x2="64" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#dc8add"/>
+      <stop offset="0.5" stop-color="#f66151"/>
+      <stop offset="1" stop-color="#ffa348"/>
     </linearGradient>
-    <linearGradient id="linear-gradient-2" x1="64" y1="26" x2="64" y2="106" gradientUnits="userSpaceOnUse">
+    <linearGradient id="paper" x1="64" y1="26" x2="64" y2="106" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#ffffff"/>
       <stop offset="1" stop-color="#f6f5f4"/>
     </linearGradient>
-    <linearGradient id="linear-gradient-3" x1="64" y1="5" x2="64" y2="23" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#f6f5f4"/>
-      <stop offset="1" stop-color="#c0bfbc"/>
+    <linearGradient id="clip" x1="64" y1="5" x2="64" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#deddda"/>
     </linearGradient>
-    <linearGradient id="linear-gradient-4" x1="64" y1="8" x2="64" y2="15" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5e5c64"/>
-      <stop offset="1" stop-color="#77767b"/>
+    <linearGradient id="arrow" x1="64" y1="42" x2="64" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c061cb"/>
+      <stop offset="1" stop-color="#ff7800"/>
     </linearGradient>
   </defs>
-  <title>Laccy</title>
-  <g id="Layer_1" data-name="Layer 1">
-    <path id="board-chin" d="M28 20 L100 20 C106.63 20 112 25.37 112 32 L112 108 C112 114.63 106.63 120 100 120 L28 120 C21.37 120 16 114.63 16 108 L16 32 C16 25.37 21.37 20 28 20 Z" fill="#241f31"/>
-    <path id="board" d="M28 14 L100 14 C106.63 14 112 19.37 112 26 L112 102 C112 108.63 106.63 114 100 114 L28 114 C21.37 114 16 108.63 16 102 L16 26 C16 19.37 21.37 14 28 14 Z" fill="url(#linear-gradient-1)"/>
-    <path id="paper-lip" d="M32 27 L96 27 C99.31 27 102 29.69 102 33 L102 101 C102 104.31 99.31 107 96 107 L32 107 C28.69 107 26 104.31 26 101 L26 33 C26 29.69 28.69 27 32 27 Z" fill="#241f31"/>
-    <path id="paper" d="M32 26 L96 26 C99.31 26 102 28.69 102 32 L102 100 C102 103.31 99.31 106 96 106 L32 106 C28.69 106 26 103.31 26 100 L26 32 C26 28.69 28.69 26 32 26 Z" fill="url(#linear-gradient-2)"/>
-    <path id="clip-chin" d="M47 9 L81 9 C84.87 9 88 12.13 88 16 L88 20 C88 23.87 84.87 27 81 27 L47 27 C43.13 27 40 23.87 40 20 L40 16 C40 12.13 43.13 9 47 9 Z" fill="#9a9996"/>
-    <path id="clip" d="M47 5 L81 5 C84.87 5 88 8.13 88 12 L88 16 C88 19.87 84.87 23 81 23 L47 23 C43.13 23 40 19.87 40 16 L40 12 C40 8.13 43.13 5 47 5 Z" fill="url(#linear-gradient-3)"/>
-    <path id="clip-hole" d="M58 11.5 C58 9.73 60.69 8.3 64 8.3 C67.31 8.3 70 9.73 70 11.5 C70 13.27 67.31 14.7 64 14.7 C60.69 14.7 58 13.27 58 11.5 Z" fill="url(#linear-gradient-4)"/>
-  </g>
+  <!-- board -->
+  <rect x="16" y="20" width="96" height="100" rx="12" fill="#c64600"/>
+  <rect x="16" y="14" width="96" height="100" rx="12" fill="url(#board)"/>
+  <!-- sheet -->
+  <rect x="26" y="27.5" width="76" height="80" rx="6" fill="#000000" opacity="0.18"/>
+  <rect x="26" y="26" width="76" height="80" rx="6" fill="url(#paper)"/>
+  <!-- clock: face centred on the sheet at (64 66) -->
+  <circle cx="64" cy="66" r="20" fill="#f66151" opacity="0.12"/>
+  <path d="M40 66 A24 24 0 1 1 47.03 82.97" fill="none" stroke="url(#arrow)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M31 59.5 L49 59.5 L40 71 Z" fill="url(#arrow)" stroke="url(#arrow)" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M64 66 L64 52 M64 66 L74 72" stroke="#3d3846" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="64" cy="66" r="4.5" fill="#3d3846"/>
+  <!-- clip -->
+  <rect x="40" y="9" width="48" height="18" rx="7" fill="#9a9996"/>
+  <rect x="40" y="5" width="48" height="18" rx="7" fill="url(#clip)"/>
+  <ellipse cx="64" cy="11.5" rx="6" ry="3.2" fill="#77767b"/>
 </svg>
