@@ -441,6 +441,14 @@ impl History {
             .optional()
     }
 
+    /// The format an image item was copied as, without reading its data.
+    pub fn mime_type(&self, id: i64) -> Result<Option<String>> {
+        self.conn
+            .query_row("SELECT mime_type FROM items WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()
+            .map(Option::flatten)
+    }
+
     /// The formatted versions of a text item, if its copy had any.
     pub fn formats(&self, id: i64) -> Result<Vec<Format>> {
         let mut stmt =
@@ -979,6 +987,8 @@ mod tests {
         assert_eq!(history.content(files_id).unwrap(), Some(files));
         assert_eq!(history.content(image_id).unwrap(), Some(image(b"\x89PNG pixels")));
 
+        assert_eq!(history.mime_type(image_id).unwrap().as_deref(), Some("image/png"));
+        assert_eq!(history.mime_type(files_id).unwrap(), None);
         assert_eq!(history.thumbnail(image_id).unwrap(), None);
         history.set_thumbnail(image_id, b"small").unwrap();
         assert_eq!(history.thumbnail(image_id).unwrap().as_deref(), Some(&b"small"[..]));

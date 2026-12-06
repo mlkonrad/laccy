@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::cli::set_content_parameters;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use laccy_core::config::{Config, Highlight};
@@ -1645,7 +1646,6 @@ fn offer_formatted(app: &gtk::Application, display: &gdk::Display, text: &str, f
     });
 }
 
-/// Arguments of the extension's `SetContent` method.
 /// The clipboard call for a picked item, sent once the popup may close.
 struct PickRequest {
     connection: gio::DBusConnection,
@@ -1680,14 +1680,6 @@ impl PickRequest {
             },
         );
     }
-}
-
-fn set_content_parameters(mime_type: &str, data: &[u8], paste: bool) -> glib::Variant {
-    glib::Variant::tuple_from_iter([
-        mime_type.to_variant(),
-        glib::Variant::array_from_fixed_array(data),
-        paste.to_variant(),
-    ])
 }
 
 fn thumbnail_texture(history: &History, id: i64) -> Option<gdk::Texture> {

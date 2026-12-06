@@ -4,6 +4,7 @@
 //! is picked with its formatting, it keeps offering it until something else is
 //! copied (see `popup::offer_formatted`).
 
+mod cli;
 mod popup;
 mod preferences;
 mod thumbnail;
@@ -15,6 +16,10 @@ fn main() -> glib::ExitCode {
     // Run by laccyd for copied images; needs no display.
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--thumbnail") {
         return thumbnail::run(std::env::args().nth(2).as_deref());
+    }
+    // For scripts: also kept away from GTK and the running instance.
+    if let Some((option, arg)) = std::env::args().nth(1).as_deref().and_then(cli::parse_option) {
+        return cli::run(option, arg.or(std::env::args().nth(2)).as_deref());
     }
 
     // A short list doesn't need the GPU. With Cairo the popup uses about a
@@ -36,6 +41,31 @@ fn main() -> glib::ExitCode {
         glib::OptionArg::None,
         "Open the preferences window",
         None,
+    );
+    // Handled above, before GTK starts; listed here only for --help.
+    app.add_main_option(
+        "list",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Print each item's ID and a line of it",
+        None,
+    );
+    app.add_main_option(
+        "copy",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::Int64,
+        "Copy the item with this ID",
+        Some("ID"),
+    );
+    app.add_main_option(
+        "paste",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::Int64,
+        "Copy and paste the item with this ID",
+        Some("ID"),
     );
     // The GNOME Shell extension sends further presses of its shortcut here,
     // over D-Bus, instead of launching laccy again.

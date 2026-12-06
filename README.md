@@ -319,6 +319,12 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/laccy@mlkonrad.githu
   list-recursively org.gnome.shell.extensions.laccy
 ```
 
+### Command line
+
+- `laccy --list` prints each item's ID and a line of it, in the popup's order.
+- `laccy --copy ID` copies an item; `laccy --paste ID` also pastes it (outside GNOME).
+- For example, with a launcher menu: `laccy --list | fuzzel --dmenu | cut -f1 | xargs laccy --paste`.
+
 ### Images, files and formatted text
 
 - **Files** copied in a file manager are recorded as files; picking them lets
@@ -352,6 +358,7 @@ dconf reset -f /org/gnome/shell/extensions/laccy/
 
 - **Terminals** paste with Ctrl+Shift+V, so auto-paste (Alt+Enter, or Paste Automatically) doesn't work there yet.
 - **Images are kept at full size** in the history database, so a long history of screenshots takes disk space.
+- **`laccy --copy` and `--paste`** copy formatted text as plain text, and on GNOME `--paste` only copies.
 - **Picked formatted text** loses its formatting if `laccy` is killed before something else is copied; GNOME then keeps only the plain text.
 - The popup opens where GNOME places new windows unless **Preferences → Appearance → Position** says otherwise (at the mouse pointer or in the middle of the pointer's screen; the extension moves it, since Wayland apps can't choose their own position). The preview widens it to the right, and the extension shifts it back on screen if needed.
 - **App icons** come from installed apps' desktop files, so copies from apps without one show no icon.
