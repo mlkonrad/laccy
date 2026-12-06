@@ -49,7 +49,6 @@ Maccy. Many thanks to [Alex](https://github.com/p0deje) for supporting it.
 - [How it works](#how-it-works)
 - [Build from source](#build-from-source)
 - [Status](#status)
-- [Roadmap](#roadmap)
 - [Support](#support)
 - [License](#license)
 
@@ -482,80 +481,24 @@ dconf reset -f /org/gnome/shell/extensions/laccy/
 ## How it works
 
 GNOME doesn't let regular apps watch the clipboard, register global shortcuts
-or type keys. On GNOME, Laccy is therefore three small parts:
+or type keys, so Laccy comes in three small parts:
 
-```
- GNOME Shell extension (JS, runs inside gnome-shell)
-   ├─ clipboard changed ──AddText/AddFormattedText/AddImage/AddFiles──▶ laccyd (Rust, no UI)
-   │                                   └─ SQLite ~/.local/share/laccy/history.db
-   ├─ top bar menu and label ──Clear/Latest──▶ laccyd
-   ├─ your shortcut ──launches──▶ laccy popup (Rust, GTK 4 + libadwaita)
-   │                                   └─ reads the same database, reloads on laccyd's HistoryChanged
-   └─ ◀──SetClipboard/SetContent/Paste/ClearClipboard── laccy, when an item is picked
-        sets the clipboard, then sends Ctrl+V if asked
-```
+- a **GNOME Shell extension** that watches the clipboard, handles your shortcut and pastes;
+- **`laccyd`**, a background service that stores your copies in a local SQLite database;
+- **`laccy`**, the popup, which starts on the shortcut and exits when it closes.
 
 On [Sway, Hyprland, Niri and other Wayland compositors](#sway-hyprland-niri-and-other-wayland-compositors),
-`laccy-wayland` takes the extension's place: it watches the clipboard through
-`ext-data-control-v1` and pastes through a virtual keyboard, offering the same
-D-Bus methods. Your compositor launches `laccy` on the shortcut instead.
+`laccy-wayland` takes the extension's place.
 
-| Part | Where | Role |
-|---|---|---|
-| `extension/laccy@mlkonrad.github.com` | inside gnome-shell | Watches the clipboard, handles the shortcut, sets the clipboard and pastes |
-| `crates/laccy-wayland` | background, started by your compositor | Does the extension's clipboard work outside GNOME |
-| `crates/laccyd` | background, D-Bus activated | Stores copies; only glib and SQLite, no GTK |
-| `crates/laccy` | runs only while a window is open | The popup (search, pick, pin, delete) and the preferences window |
-| `crates/laccy-core` | library | History database, search, settings, D-Bus names |
+**Lightweight:** no GTK process runs while the popup is hidden; `laccyd` uses
+about 10 MB. The popup draws with GTK's Cairo renderer, which needs about a
+third of the memory of the GPU renderers (set `GSK_RENDERER` to override it).
 
-**Keeping it lightweight:** no GTK process runs while the popup is hidden.
-`laccy` starts on the shortcut and exits when it closes, `laccyd` is the only
-thing that stays running besides the extension or `laccy-wayland` (except after
-you pick [formatted text](#images-files-and-formatted-text)),
-and the popup loads only a 10,000-character excerpt
-of each item. Images show as small thumbnails, made once when they're copied
-by a `laccy --thumbnail` process that exits right away (image decoders hold on
-to memory, so they never load in `laccyd`). The popup only decodes the
-thumbnails on screen. It opens and closes without GNOME's window animations,
-and its text cursor doesn't blink, because the fade redraws the whole popup
-every frame.
-
-The popup renders with GTK's Cairo renderer instead of the GPU. Measured on
-GNOME 51 (GTK 4.24, Intel graphics) with 200 items, median of 8 warm launches,
-startup CPU being the CPU time used in the popup's first second:
-
-| Renderer | Startup CPU | Resident memory | Private memory |
-|---|---|---|---|
-| Vulkan (GTK default) | 320 ms | 170 MB | 43 MB |
-| OpenGL | 285 ms | 159 MB | 43 MB |
-| **Cairo (Laccy default)** | **215 ms** | **62 MB** | **18 MB** |
-
-Set `GSK_RENDERER` to override it. `laccyd` uses about 10 MB resident, 1 MB private.
-Copied images pass through it, so after large ones it keeps up to about two
-images' worth of buffers: 11 MB more private memory after 6 MB images.
-
-**Privacy:** copies marked as secret by password managers
-(`x-kde-passwordManagerHint`) are never recorded, and you can ignore copies
-matching a pattern, like API keys. On GNOME you can also ignore whole apps,
-or record only the apps you list (see [Preferences](#preferences)); elsewhere
-Laccy can't tell which app copied something. You can pause recording in
-Preferences, and on GNOME pause it or skip just the next copy from the
-[top bar icon](#top-bar-icon). On GNOME nothing is recorded while the screen
-is locked, because GNOME disables extensions then. History never
-leaves your machine. Deleted and cleared items are overwritten with zeros in
-the history file (SQLite's `secure_delete`), so they can't be recovered from
-it afterwards. The history file and its folder can only be read by you
-(modes 0600 and 0700).
-
-**Security:** any program on the session bus can call D-Bus methods, so each
-side checks who is calling. laccyd only answers GNOME Shell (the owner of
-`org.gnome.Shell`) or a process running the `laccy-wayland` binary installed
-next to it, so other programs can't add fake items, read the latest copy or
-clear the history. The extension only sets the clipboard or pastes for a
-process running the `laccy` binary that Laccy's desktop file launches, and
-`laccy-wayland` only for the `laccy` binary installed next to it, so other
-programs can't use them to replace what you copied or type into the focused
-app.
+**Privacy:** copies marked as secret by password managers are never recorded,
+and you can ignore copies by pattern or, on GNOME, by app. History never
+leaves your machine, only you can read it, and deleted items are overwritten
+in the file. Each part checks who calls it, so other programs can't read your
+history or paste through Laccy.
 
 ## Build from source
 
@@ -585,29 +528,6 @@ journalctl --user -f -o cat /usr/bin/gnome-shell   # extension logs
 Early but usable. It records and pastes text, images and files on GNOME 50 and 51 (Wayland),
 and experimentally on [Sway, Hyprland, Niri and other Wayland compositors](#sway-hyprland-niri-and-other-wayland-compositors).
 Expect rough edges and settings that may still change between releases.
-See the [roadmap](#roadmap).
-
-## Roadmap
-
-- [x] Preferences window (shortcut, auto-paste, history size, ignored apps)
-- [ ] Terminal-aware paste (Ctrl+Shift+V when a terminal is focused)
-- [x] Images and file copies
-- [x] Fuzzy search mode
-- [x] Regex search mode
-- [x] Mixed search mode
-- [x] Formatted text (HTML/RTF) and paste without formatting
-- [x] Live refresh while the popup is open
-- [x] Pause recording, ignore next copy, ignored patterns, and choosing which kinds of copies are saved
-- [x] Sort order, preview, highlighted matches, special symbols, color swatches, app icons
-- [x] Clear all history, latest copy in the top bar
-- [x] App icon
-- [x] RPM packages in COPR
-- [x] Arch Linux package in the AUR
-- [x] Ubuntu 26.04 packages in a PPA
-- [x] openSUSE Tumbleweed packages in the Open Build Service
-- [x] NixOS flake (experimental)
-- [x] Extension released on [extensions.gnome.org](https://extensions.gnome.org/extension/11759/laccy/)
-- [x] Sway, Hyprland, Niri and other Wayland compositors (experimental, `laccy-wayland`)
 
 ## Support
 
