@@ -282,46 +282,16 @@ Laccy's history).
 | Esc | Close |
 | Ctrl+Q | Quit (also stops offering formatted text picked earlier) |
 
-**Cycling:** keep the shortcut's modifier keys held after it opens Laccy,
-like Super in Super+V, and press its last key again to select the next
-item, then the next. Letting go of the modifiers picks the selected item,
-like Enter. So Super+V, V, then letting go copies (or pastes) the copy
-before your latest one. Laccy opens with the newest unpinned item selected,
-below any pinned items; cycling goes down the list, past pinned items
-listed at the bottom, then starts over at the top. Pressing the shortcut
-after letting go closes Laccy, as before.
+**Cycling:** keep the shortcut's modifiers held (like Super in Super+V) and
+press its last key again to move down the list; letting go picks the selected
+item. So Super+V, V, release picks the copy before your latest one.
 
-Each pinned item gets its own key: the first free one of
-B D E F G H I J K L M N O P R S T U W, in that order. Unpinning frees the key
-for the next pin. The letters the search field uses with Ctrl (A, C, V, X, Y,
-Z) and Q (quit) aren't used. Past 19 pinned items, new pins get no key.
+**Pinned items** get their own Ctrl key, shown on their row. **Edit Pin**
+(Alt+E) gives one a name, changes its key, or edits its text.
 
-**Edit Pin** (Alt+E, or the pencil in the preview) gives a pinned item a
-name, shown in the list instead of its content, and changes its key to any
-free one, or to none. Search finds the item by its name or its content.
-Unpinning removes the name. For text, it also edits the content.
-Changing the text removes its formatting (bold, links and the like),
-since the formatted version would no longer match; the dialog warns once
-you change it. Images and files can't be edited.
-
-The bottom of the popup has **Clear**, **Preferences…**,
-**About** and **Quit**. Click one, or press Tab until it's focused, then ↑ / ↓
-and Enter. About opens the About tab of [Preferences](#preferences). Quit
-doesn't stop recording, which the extension and `laccyd` do; use
-**Pause Recording** for that.
-
-While you search, the matching text is highlighted. The **preview** shows
-the selected item in full next to the list: the whole text, the image at
-full size, or the paths of copied files, with the app it came from, when it
-was first and last copied, and how often. Its buttons edit a pinned item,
-pin or unpin, and delete, like Alt+E, Alt+P and Alt+Delete. It opens with
-Ctrl+Space, or by itself once the selection rests for 1.5 seconds; after
-you close it, it waits for Ctrl+Space until the popup opens again. The
-popup widens to the right while it's open.
-
-The popup is as tall as its items need, from about three rows up to
-800 pixels (85% of the screen's height on smaller screens), and grows or shrinks as copies come in, items are deleted or a
-search narrows the list. Longer lists scroll.
+The **preview** (Ctrl+Space) shows the selected item in full, with where and
+when it was copied. It also opens by itself when the selection rests for a
+moment.
 
 ### Top bar icon
 
@@ -332,66 +302,24 @@ search narrows the list. Longer lists scroll.
 | Alt+Shift+click | Don't record the next copy |
 | Right-click | Menu: Open Clipboard History, Pause Recording, Ignore Next Copy, Clear History…, Preferences |
 
-**Clear History…** asks whether to clear unpinned items or everything.
-
 ### Preferences
 
-Open them with **Ctrl+,** in the popup, by right-clicking the clipboard icon
-in the top bar, by right-clicking Laccy in the app grid and choosing
-**Preferences**, or with `laccy --preferences`. The window has four tabs:
-General, Appearance, History and About.
+Open them with **Ctrl+,** in the popup, from the top bar menu, or with
+`laccy --preferences`. Changes apply immediately.
 
-General:
+- **General:** the shortcut to open Laccy (none by default), search mode
+  (Exact, Fuzzy, Regular Expression or Mixed), Paste Automatically and Paste
+  Without Formatting.
+- **Appearance:** where the popup opens (GNOME only), how matches are
+  highlighted, special symbols for spaces and line breaks, color swatches,
+  app icons, the top bar icon and latest copy, and the preview delay.
+- **History:** history size (200 by default), sort order, whether pinned items
+  go at the top or bottom, and which kinds of copies to save.
+- **History, Privacy:** pause recording, ignored apps (or only listed apps), ignored
+  patterns such as `(?i)^sk-` for API keys, clear history on logout, and clear
+  the clipboard too when clearing history.
 
-- **Open Laccy:** the shortcut. Click it and press the new key combination, or Backspace to remove it. None is set by default, because extensions.gnome.org doesn't let clipboard extensions come with one.
-- **Search Mode:** Exact matches the words you type; Fuzzy also matches their letters in order, so `gco` finds `git checkout`; Regular Expression matches a pattern, ignoring case, so `^https?://` finds items with a line starting with a link; Mixed tries Exact, then Regular Expression, then Fuzzy, and lists the first that finds anything (Exact by default). While a pattern is invalid, the search field turns red, hovering it shows why, and the last results stay listed.
-- **Paste Automatically:** also paste after picking an item (off by default).
-- **Paste Without Formatting:** pick text as plain text, without formatting like bold or links; Alt+Shift+Enter keeps it (off by default).
-
-Appearance, Popup (GNOME only):
-
-- **Position:** where the popup opens. Automatic leaves it where GNOME puts new windows; At Mouse Pointer opens it with its top-left corner at the pointer; Screen Center centers it on the screen the pointer is on. Near a screen edge it's moved so it stays fully visible, also when the preview widens it. Once open, it keeps its top-left corner while it grows or shrinks (Automatic by default).
-
-Appearance, List:
-
-- **Highlight Matches:** Bold, Italic, Underline or Color (Bold by default).
-- **Special Symbols:** show leading and trailing spaces as `·`, line breaks as `⏎` and tabs as `⇥` (on by default).
-- **Color Swatches:** items that are only a hex color, like `#3584e4` (`#` and 3, 4, 6 or 8 digits), show a square of that color (on by default).
-- **App Icons:** the icon of the app each item was copied from (off by default).
-
-Appearance, Top Bar:
-
-- **Show Icon:** see [Top bar icon](#top-bar-icon) (on by default).
-- **Show Latest Copy:** the start of the most recently copied unpinned item next to the icon (off by default).
-
-Appearance, Preview:
-
-- **Open Automatically:** open the preview once the selection rests (on by default).
-- **Delay:** how long it has to rest, in milliseconds (1500 by default).
-
-History:
-
-- **History Size:** unpinned items to keep (200 by default). Lowering it below the number of items you have deletes nothing by itself: the history stops growing, and Preferences shows how many items are over the limit, with a button that asks before deleting them.
-- **Size on Disk:** how much space the history file takes. Deleting or clearing items makes the file smaller right away. While you copy, up to 1 MB of space freed by items dropping out of the history stays in the file for the next copies.
-- **Sort By:** Last Copied, First Copied or Number of Copies (Last Copied by default), for items that aren't pinned.
-- **Pinned Items Go To:** list pinned items at the Top or the Bottom, in the order you pinned them, with a line between them and the other items (Top by default). Search results are listed best match first, pinned or not, without the line.
-- **Save:** Text, Images and Files, the kinds of copies that are recorded (all on by default).
-
-History, Privacy:
-
-- **Pause Recording:** copies aren't recorded until you turn it off (off by default).
-- **Ignored Apps:** apps whose copies are never recorded. They're listed on a page of their own; **+** adds one. Turn on **Ignore All Apps Except Listed** there to do the opposite: only copies from the listed apps are recorded, and none from windows Laccy can't tie to an app (off by default).
-- **Ignored Patterns:** regular expressions; text copies, and file copies by their paths, that match one are never recorded. Patterns are case-sensitive unless they start with `(?i)`, so `(?i)^sk-` skips keys starting with `sk-` or `SK-`. They're listed on a page of their own; **+** adds one.
-- **Clear History on Logout:** start each login with only your pinned items (off by default). Laccy clears when it first starts after you log in again, so it also works after a shutdown, a crash or a power cut; until then the old history stays in the history file.
-- **Clear the Clipboard Too:** clearing the history, from the popup or the top bar menu, also empties what's currently copied (off by default).
-
-About: the version, links to the [source code](https://github.com/mlkonrad/laccy)
-and [issue tracker](https://github.com/mlkonrad/laccy/issues), and a
-[Buy Me a Coffee](https://buymeacoffee.com/mlkonrad) button if you'd like to
-support the project.
-
-Changes apply immediately. Settings are stored in GSettings with the
-extension's schema, so they also work from the command line:
+Settings live in GSettings, so they also work from the command line:
 
 ```sh
 gsettings --schemadir ~/.local/share/gnome-shell/extensions/laccy@mlkonrad.github.com/schemas \
@@ -400,12 +328,14 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/laccy@mlkonrad.githu
 
 ### Images, files and formatted text
 
-- **Files** copied in Files (or any app that copies a list of `file://` URIs) are recorded as files. Picking them copies the files again, so you can paste them into a folder or an upload dialog. Search matches their paths.
-- **Images** (screenshots, *Copy Image* in a browser) are recorded when the app offers an image and no text. Apps that offer text next to an image, like spreadsheets, are recorded as text. Images have no text to search, so they only show while the search is empty.
-- Images are recorded as PNG, JPEG, GIF, WebP, BMP or TIFF, and only if the data really is in that format: other formats would reach rarely used image decoders. Images over 100 megapixels aren't recorded either, since a small file can take gigabytes to decode.
-- Images larger than 10 MB aren't recorded. Change the limit, in bytes, with the `max-image-bytes` setting (see [Preferences](#preferences)).
-- **Formatted text** (bold, links, lists or tables copied from documents, web pages and mail) keeps its HTML and RTF next to the plain text, each up to the `max-item-bytes` limit (1 MB). Picking it pastes the formatting too; **Alt+Shift+Enter** or the **Paste Without Formatting** preference picks the plain text. Apps' own formats, like LibreOffice's, aren't kept, so copies between LibreOffice documents can lose some styling.
-- GNOME Shell extensions can only put one format on the clipboard, and GNOME keeps only the plain text when an app that copied something quits. So after you pick formatted text, `laccy` keeps offering it, without a window, until something else is copied, then exits. Meanwhile it uses about 11 MB of private memory (53 MB resident, mostly shared libraries).
+- **Files** copied in a file manager are recorded as files; picking them lets
+  you paste them into a folder or upload dialog.
+- **Images** are recorded up to 10 MB (the `max-image-bytes` setting) and show
+  as thumbnails. They don't appear in search results.
+- **Formatted text** keeps its formatting when pasted. **Alt+Shift+Enter** or
+  **Paste Without Formatting** pastes plain text instead. After you pick it,
+  `laccy` stays running in the background until something else is copied, so
+  the formatting survives.
 
 ## Where your data lives
 
