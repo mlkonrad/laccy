@@ -8,12 +8,12 @@
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use laccy_core::config::{
-    self, CLEAR_ON_LOGOUT_KEY, CLEAR_SYSTEM_CLIPBOARD_KEY, HIGHLIGHT_MATCHES_KEY, HISTORY_SIZE_KEY, Highlight,
-    IGNORE_UNLISTED_APPS_KEY, IGNORED_APPS_KEY, IGNORED_PATTERNS_KEY, PASTE_AUTOMATICALLY_KEY,
-    PASTE_WITHOUT_FORMATTING_KEY, PAUSED_KEY, PIN_TO_KEY, POPUP_POSITION_KEY, PREVIEW_AUTOMATICALLY_KEY,
-    PREVIEW_DELAY_KEY, RECORD_FILES_KEY, RECORD_IMAGES_KEY, RECORD_TEXT_KEY, SEARCH_MODE_KEY, SHOW_APP_ICONS_KEY,
-    SHOW_COLOR_SWATCHES_KEY, SHOW_INDICATOR_KEY, SHOW_LATEST_COPY_KEY, SHOW_SPECIAL_SYMBOLS_KEY, SORT_BY_KEY,
-    TOGGLE_SHORTCUT_KEY,
+    self, CLEAR_ON_LOGOUT_KEY, CLEAR_SYSTEM_CLIPBOARD_KEY, FORGET_AFTER_DAYS_KEY, HIGHLIGHT_MATCHES_KEY,
+    HISTORY_SIZE_KEY, Highlight, IGNORE_UNLISTED_APPS_KEY, IGNORED_APPS_KEY, IGNORED_PATTERNS_KEY,
+    PASTE_AUTOMATICALLY_KEY, PASTE_WITHOUT_FORMATTING_KEY, PAUSED_KEY, PIN_TO_KEY, POPUP_POSITION_KEY,
+    PREVIEW_AUTOMATICALLY_KEY, PREVIEW_DELAY_KEY, RECORD_FILES_KEY, RECORD_IMAGES_KEY, RECORD_TEXT_KEY,
+    SEARCH_MODE_KEY, SHOW_APP_ICONS_KEY, SHOW_COLOR_SWATCHES_KEY, SHOW_INDICATOR_KEY, SHOW_LATEST_COPY_KEY,
+    SHOW_SPECIAL_SYMBOLS_KEY, SORT_BY_KEY, TOGGLE_SHORTCUT_KEY,
 };
 use laccy_core::history::{History, PinPosition, SortOrder};
 use laccy_core::search;
@@ -484,6 +484,17 @@ fn history_page(settings: &gio::Settings, navigation: &adw::NavigationView) -> a
             count => format!("{count} patterns"),
         },
     ));
+    // An older installed schema may not have the key yet, and binding a missing key aborts.
+    if has_key(settings, FORGET_AFTER_DAYS_KEY) {
+        let forget_row = uint_choice_row(
+            settings,
+            FORGET_AFTER_DAYS_KEY,
+            [(0, "Never"), (1, "1 Day"), (7, "7 Days"), (30, "30 Days"), (90, "90 Days")],
+        );
+        forget_row.set_title("Forget After");
+        forget_row.set_subtitle("Remove items not copied for this long, except pinned ones");
+        privacy_group.add(&forget_row);
+    }
     // Laccy clears when it next starts after a login, see laccy_core::clear_if_new_login.
     let logout_row = adw::SwitchRow::builder()
         .title("Clear History on Logout")
@@ -1131,6 +1142,36 @@ fn choice_row<const N: usize>(
         .set_mapping(move |value, _| Some(set_names.get(value.get::<u32>().ok()? as usize)?.to_variant()))
         .build();
     row
+}
+
+/// A combo row for a number setting whose values are the numbers in
+/// `choices`, listed by their labels. A value set elsewhere that isn't listed
+/// shows as the nearest choice, and stays until another is picked.
+fn uint_choice_row<const N: usize>(
+    settings: &gio::Settings,
+    key: &str,
+    choices: [(u32, &'static str); N],
+) -> adw::ComboRow {
+    let labels: Vec<&str> = choices.iter().map(|(_, label)| *label).collect();
+    let row = adw::ComboRow::builder().model(&gtk::StringList::new(&labels)).build();
+    let values: Vec<u32> = choices.iter().map(|(value, _)| *value).collect();
+    let set_values = values.clone();
+    settings
+        .bind(key, &row, "selected")
+        .mapping(move |variant, _| {
+            let value = variant.get::<u32>()?;
+            let position = (0..values.len()).min_by_key(|&position| values[position].abs_diff(value))?;
+            Some((position as u32).to_value())
+        })
+        .set_mapping(move |value, _| Some(set_values.get(value.get::<u32>().ok()? as usize)?.to_variant()))
+        .build();
+    row
+}
+
+/// Whether the installed schema has `key`. An older one, from a package that
+/// hasn't caught up with the app, may not.
+fn has_key(settings: &gio::Settings, key: &str) -> bool {
+    settings.settings_schema().is_some_and(|schema| schema.has_key(key))
 }
 
 /// Empties `list` but keeps its placeholder, which `ListBox::remove_all` drops too.

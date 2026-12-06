@@ -561,6 +561,30 @@ impl History {
         Ok(())
     }
 
+    /// Removes unpinned items last copied more than `days` days ago; 0 days
+    /// removes nothing. Returns how many were removed.
+    pub fn forget_after_days(&self, days: u32) -> Result<usize> {
+        if days == 0 {
+            return Ok(0);
+        }
+        self.forget_older_than(now_millis().saturating_sub(i64::from(days) * 24 * 60 * 60 * 1000))
+    }
+
+    /// Removes unpinned items last copied before `cutoff`, in milliseconds
+    /// since the Unix epoch. Copying an item again keeps it, since that moves
+    /// its `last_copied`. Returns how many were removed.
+    pub fn forget_older_than(&self, cutoff: i64) -> Result<usize> {
+        // Uses the last_copied index, so it's cheap when nothing has expired.
+        let removed =
+            self.conn.execute("DELETE FROM items WHERE pinned_at IS NULL AND last_copied < ?1", params![cutoff])?;
+        if removed > 0 {
+            release_free_space(&self.conn, 0)?;
+            // As in `clear`: drop the log's copies of the removed items.
+            self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        }
+        Ok(removed)
+    }
+
     /// Removes all unpinned items, or every item when `include_pinned` is set.
     pub fn clear(&self, include_pinned: bool) -> Result<usize> {
         let removed = if include_pinned {
@@ -1025,6 +1049,56 @@ mod tests {
         assert_eq!(texts(&history), ["a"]);
         // Already gone.
         assert!(!history.delete_if_unchanged(b, b_copied).unwrap());
+    }
+
+    /// Pretends `id` was last copied `days` days ago.
+    fn age(history: &History, id: i64, days: i64) {
+        let then = now_millis() - days * 24 * 60 * 60 * 1000;
+        history.conn.execute("UPDATE items SET last_copied = ?1 WHERE id = ?2", params![then, id]).unwrap();
+    }
+
+    #[test]
+    fn forgets_old_unpinned_items_only() {
+        let mut history = History::open_in_memory().unwrap();
+        let old = history.add(&text("old"), None, 10).unwrap();
+        let pinned = history.add(&text("pinned"), None, 10).unwrap();
+        let recent = history.add(&text("recent"), None, 10).unwrap();
+        history.add(&text("new"), None, 10).unwrap();
+        history.set_pinned(pinned, true).unwrap();
+        age(&history, old, 8);
+        age(&history, pinned, 100);
+        age(&history, recent, 6);
+
+        assert_eq!(history.forget_after_days(0).unwrap(), 0, "0 means never");
+        assert_eq!(texts(&history).len(), 4);
+        assert_eq!(history.forget_after_days(7).unwrap(), 1);
+        assert_eq!(texts(&history), ["pinned", "new", "recent"]);
+        assert_eq!(history.forget_after_days(7).unwrap(), 0);
+    }
+
+    #[test]
+    fn copying_again_keeps_an_old_item() {
+        let mut history = History::open_in_memory().unwrap();
+        let old = history.add(&text("old"), None, 10).unwrap();
+        age(&history, old, 30);
+        assert_eq!(history.add(&text("old"), None, 10).unwrap(), old);
+        assert_eq!(history.forget_after_days(1).unwrap(), 0);
+        assert_eq!(texts(&history), ["old"]);
+    }
+
+    #[test]
+    fn forgetting_shrinks_the_file() {
+        let (dir, path) = temp_db("forget");
+        let mut history = History::open(&path).unwrap();
+        for i in 0..5 {
+            let id = history.add(&image(&vec![i; 512 * 1024]), None, 10).unwrap();
+            age(&history, id, 2);
+        }
+        let before = disk_size(&path);
+        assert_eq!(history.forget_after_days(1).unwrap(), 5);
+        assert!(disk_size(&path) < before / 4, "{} -> {}", before, disk_size(&path));
+        drop(history);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn temp_db(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {

@@ -63,6 +63,7 @@ fn main() -> glib::ExitCode {
     // Before taking the bus name, so the extension's first calls already see the cleared history.
     let config = settings.as_ref().map_or_else(Config::default, Config::from_settings);
     laccy_core::clear_if_new_login(&history.borrow(), config.clear_on_logout);
+    forget_expired(&history.borrow(), config.forget_after_days);
 
     let main_loop = glib::MainLoop::new(None, false);
     let owner_id = gio::bus_own_name(
@@ -91,6 +92,8 @@ fn register(connection: &gio::DBusConnection, history: Rc<RefCell<History>>, set
 
     let shell = RefCell::new(None);
     let adapter = RefCell::new(None);
+    let forget_history = Rc::clone(&history);
+    let forget_settings = settings.clone();
     let registration = connection
         .register_object(DAEMON_OBJECT_PATH, &interface)
         .method_call(move |connection, sender, _, _, method, params, invocation| {
@@ -174,6 +177,45 @@ fn register(connection: &gio::DBusConnection, history: Rc<RefCell<History>>, set
         eprintln!("laccyd: cannot export {DAEMON_OBJECT_PATH}: {err}");
         std::process::exit(1);
     }
+
+    // Items also expire while nothing is copied, and right away when the
+    // setting is lowered. Both live as long as the process.
+    let forget = glib::clone!(
+        #[strong]
+        connection,
+        move |settings: &gio::Settings| {
+            if forget_expired(&forget_history.borrow(), config::forget_after_days(settings)) > 0 {
+                announce_change(&connection);
+            }
+        }
+    );
+    if let Some(settings) = forget_settings {
+        let forget = Rc::new(forget);
+        settings.connect_changed(
+            Some(config::FORGET_AFTER_DAYS_KEY),
+            glib::clone!(
+                #[strong]
+                forget,
+                move |settings, _| forget(settings)
+            ),
+        );
+        glib::timeout_add_seconds_local(FORGET_INTERVAL_SECONDS, move || {
+            forget(&settings);
+            glib::ControlFlow::Continue
+        });
+    }
+}
+
+/// How often laccyd checks for expired items between copies.
+const FORGET_INTERVAL_SECONDS: u32 = 60 * 60;
+
+/// Removes unpinned items older than `days` days (none for 0) and returns
+/// how many went.
+fn forget_expired(history: &History, days: u32) -> usize {
+    history.forget_after_days(days).unwrap_or_else(|err| {
+        eprintln!("laccyd: cannot forget expired items: {err}");
+        0
+    })
 }
 
 /// Whether `sender` is GNOME Shell, where the extension runs. Every program on
@@ -287,6 +329,7 @@ async fn record(
     let source_app = (!source_app.is_empty()).then_some(source_app);
     let mut history = history.borrow_mut();
     let id = history.add(&content, source_app, config.history_size)?;
+    forget_expired(&history, config.forget_after_days);
     if let Some(png) = thumbnail {
         history.set_thumbnail(id, &png)?;
     }

@@ -36,6 +36,12 @@
       <summary>Ignore all apps except listed</summary>
       <description>Record copies only from the apps in ignored-apps. Copies from an app that can't be told are not recorded either. Only applies on GNOME, where the extension knows which app made a copy.</description>
     </key>
+    <key name="forget-after-days" type="u">
+      <range min="0" max="36500"/>
+      <default>0</default>
+      <summary>Forget items after days</summary>
+      <description>Unpinned items last copied more than this many days ago are removed. 0 keeps them until the history is full.</description>
+    </key>
     <key name="ignored-patterns" type="as">
       <default>[]</default>
       <summary>Ignored patterns</summary>

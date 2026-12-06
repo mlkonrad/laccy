@@ -49,6 +49,8 @@ pub const SHOW_INDICATOR_KEY: &str = "show-indicator";
 pub const SHOW_LATEST_COPY_KEY: &str = "show-latest-copy";
 /// Only read by the extension, which moves the popup window there.
 pub const POPUP_POSITION_KEY: &str = "popup-position";
+/// Days after which unpinned items are forgotten, 0 for never.
+pub const FORGET_AFTER_DAYS_KEY: &str = "forget-after-days";
 
 /// How the popup marks the text a search matched.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -124,6 +126,9 @@ pub struct Config {
     /// Open the preview once the selection rests for `preview_delay`.
     pub preview_automatically: bool,
     pub preview_delay: Duration,
+    /// Unpinned items last copied more than this many days ago are removed;
+    /// 0 keeps them. See [`crate::history::History::forget_after_days`].
+    pub forget_after_days: u32,
 }
 
 /// Used when the schema can't be found. Must match the schema's defaults,
@@ -153,6 +158,7 @@ impl Default for Config {
             show_app_icons: false,
             preview_automatically: true,
             preview_delay: Duration::from_millis(1500),
+            forget_after_days: 0,
         }
     }
 }
@@ -187,6 +193,7 @@ impl Config {
             show_app_icons: settings.boolean(SHOW_APP_ICONS_KEY),
             preview_automatically: settings.boolean(PREVIEW_AUTOMATICALLY_KEY),
             preview_delay: Duration::from_millis(settings.uint(PREVIEW_DELAY_KEY).into()),
+            forget_after_days: forget_after_days(settings),
         }
     }
 
@@ -272,6 +279,16 @@ fn compile_pattern(pattern: &str) -> Result<Option<glib::Regex>, glib::Error> {
 pub fn ignores_unlisted_apps(settings: &gio::Settings) -> bool {
     settings.settings_schema().is_some_and(|schema| schema.has_key(IGNORE_UNLISTED_APPS_KEY))
         && settings.boolean(IGNORE_UNLISTED_APPS_KEY)
+}
+
+/// Days after which unpinned items are forgotten, 0 for never. Also 0 with
+/// an extension whose schema predates the key.
+pub fn forget_after_days(settings: &gio::Settings) -> u32 {
+    if settings.settings_schema().is_some_and(|schema| schema.has_key(FORGET_AFTER_DAYS_KEY)) {
+        settings.uint(FORGET_AFTER_DAYS_KEY)
+    } else {
+        0
+    }
 }
 
 /// Laccy's settings, using the schema that ships with the GNOME Shell
@@ -420,6 +437,14 @@ mod tests {
         assert!(!ignores_unlisted_apps(&settings));
         settings.set_boolean(IGNORE_UNLISTED_APPS_KEY, true).unwrap();
         assert!(ignores_unlisted_apps(&settings));
+    }
+
+    #[test]
+    fn reads_forget_after_days() {
+        let settings = test_settings();
+        assert_eq!(forget_after_days(&settings), 0);
+        settings.set_uint(FORGET_AFTER_DAYS_KEY, 7).unwrap();
+        assert_eq!(Config::from_settings(&settings).forget_after_days, 7);
     }
 
     #[test]

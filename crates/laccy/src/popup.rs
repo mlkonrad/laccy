@@ -155,6 +155,10 @@ impl Popup {
         };
         let config = Config::load();
         laccy_core::clear_if_new_login(&history, config.clear_on_logout);
+        // laccyd forgets hourly; this keeps an item from showing up to an hour too long.
+        if let Err(err) = history.forget_after_days(config.forget_after_days) {
+            eprintln!("laccy: cannot forget expired items: {err}");
+        }
         let popup = Rc::new(Self::build(app, Rc::new(history), config));
         // Signal handlers only hold weak references, so the window has to keep
         // the popup alive; otherwise every handler silently does nothing.
