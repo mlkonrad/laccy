@@ -184,11 +184,9 @@ links here.
 
 ## Sway, Hyprland, Niri and other Wayland compositors
 
-**Experimental.** Outside GNOME, `laccy-wayland` does the extension's job:
-it records copies and puts picked items back on the clipboard, then pastes
-them. It needs a compositor with `ext-data-control-v1` (for the clipboard) and
-`zwp_virtual_keyboard_v1` (for pasting), such as Sway 1.11 or later, recent
-Hyprland and Niri 26.04. It comes with Laccy (see [Install](#install), or `scripts/install-dev.sh`).
+**Experimental.** Outside GNOME, `laccy-wayland` takes the extension's place.
+It needs a compositor with `ext-data-control-v1` and `zwp_virtual_keyboard_v1`,
+such as Sway 1.11+, recent Hyprland or Niri 26.04, and comes with Laccy.
 Start it with your session, bind a key to `laccy` and make the popup float.
 
 Sway (`~/.config/sway/config`):
@@ -199,8 +197,7 @@ bindsym $mod+Shift+v exec laccy
 for_window [app_id="io.github.mlkonrad.Laccy"] floating enable
 ```
 
-Hyprland with a Lua config (`~/.config/hypr/hyprland.lua`, the default in
-recent versions):
+Hyprland (`~/.config/hypr/hyprland.lua`):
 
 ```lua
 hl.on("hyprland.start", function()
@@ -215,8 +212,7 @@ hl.window_rule({
 })
 ```
 
-Older Hyprland (`~/.config/hypr/hyprland.conf`; the window rule syntax changes
-between these versions, so check yours):
+Older Hyprland (`hyprland.conf`; rule syntax varies by version):
 
 ```
 exec-once = laccy-wayland
@@ -225,15 +221,7 @@ windowrule = float, class:^(io\.github\.mlkonrad\.Laccy)$
 windowrule = stayfocused, class:^(io\.github\.mlkonrad\.Laccy)$
 ```
 
-Hyprland gives focus to the window under the mouse pointer, and the popup
-closes when it loses focus, so without `stay_focused` it closes as soon as
-the pointer leaves it. With the rule, clicking another window no longer
-closes the popup; press Esc or the shortcut again instead. Sway follows the
-mouse too by default: if the popup closes there when the pointer leaves it,
-add `focus_follows_mouse no` to your Sway config.
-
-Niri (`~/.config/niri/config.kdl`; its default config already uses
-`Mod+Shift+V`, so this binds `Mod+Shift+C`):
+Niri (`~/.config/niri/config.kdl`; `Mod+Shift+V` is taken by default):
 
 ```kdl
 spawn-at-startup "laccy-wayland"
@@ -248,58 +236,26 @@ window-rule {
 }
 ```
 
-Niri starts programs with the `PATH` of the systemd user manager, which
-usually leaves out `~/.local/bin`. After `scripts/install-dev.sh`, write
-the full paths there, such as `"/home/you/.local/bin/laccy-wayland"`.
-`repeat=false` matters for [cycling](#keyboard-shortcuts): Niri repeats
-held binds by default, which would race down the list.
+Tips:
 
-To open the popup at the mouse pointer instead of the middle of the screen,
-let the compositor place it (Laccy can't place its own window on Wayland;
-on GNOME its extension does it, see **Position** in [Preferences](#preferences)).
-Niri can't place windows at the pointer, so there it stays in the middle.
-Sway, on the `for_window` line:
+- **Popup closes when the pointer leaves it:** that's focus-follows-mouse.
+  Hyprland needs `stay_focused` as above (then close with Esc); on Sway add
+  `focus_follows_mouse no`.
+- **Niri can't find `laccy`:** after `scripts/install-dev.sh`, use full paths
+  such as `"/home/you/.local/bin/laccy-wayland"`, since Niri's `PATH` usually
+  leaves out `~/.local/bin`.
+- **Open at the mouse pointer:** add `, move position mouse` to Sway's
+  `for_window` line, or
+  `move = "(cursor_x-(window_w*0.5)) (cursor_y-(window_h*0.5))",` to the
+  Hyprland rule. Niri can't do this.
+- **Dark mode:** install `xdg-desktop-portal-gtk` on Sway and Hyprland (Niri
+  works as is), then run
+  `gsettings set org.gnome.desktop.interface color-scheme prefer-dark`.
 
-```
-for_window [app_id="io.github.mlkonrad.Laccy"] floating enable, move position mouse
-```
-
-Hyprland with a Lua config, in the window rule:
-
-```lua
-    move = "(cursor_x-(window_w*0.5)) (cursor_y-(window_h*0.5))",
-```
-
-The compositor places the popup before its preview pane opens, so near the
-edges of the screen part of it can end up off screen.
-
-Dark mode: Laccy uses libadwaita, which follows the dark or light setting from
-the desktop's settings portal. It doesn't follow GTK themes. Niri's default
-portal (`xdg-desktop-portal-gnome`) supports this. On Sway and Hyprland,
-install `xdg-desktop-portal-gtk` as well, because the wlroots and Hyprland
-portals don't report the setting. Both portals read GNOME's setting, so switch
-to dark with:
-
-```
-gsettings set org.gnome.desktop.interface color-scheme prefer-dark
-```
-
-Without such a portal, Laccy stays light. To change its colours further, use
-`~/.config/gtk-4.0/gtk.css`.
-
-Differences from GNOME:
-
-- There's no top bar icon. Open [Preferences](#preferences) with **Ctrl+,**
-  in the popup or with `laccy --preferences`; **Pause Recording** is on the
-  History tab.
-- The shortcut comes from your compositor's config, as above, so Preferences
-  has no **Open Laccy** shortcut to set and no **Top Bar** settings. Popup
-  placement comes from window rules, as above, so there's no **Position** setting.
-- Wayland doesn't say which app made a copy, so there are no app icons and no
-  **ignored apps** (nor **Ignore All Apps Except Listed**), and Preferences leaves them out. Ignored patterns still work.
-- When the app that copied something quits, the clipboard empties (GNOME
-  keeps the text). The copy is still in Laccy's history.
-- Pasting waits a fixed 150 ms for focus to return to your window.
+Differences from GNOME: no top bar icon (open Preferences with **Ctrl+,** in
+the popup or `laccy --preferences`), no app icons or ignored apps, and the
+clipboard empties when the app that copied something quits (the copy stays in
+Laccy's history).
 
 ## Usage
 
