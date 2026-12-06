@@ -539,6 +539,22 @@ impl History {
 
     pub fn delete(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+        self.after_delete()
+    }
+
+    /// Deletes the item unless it was copied again since it was last
+    /// copied at `last_copied`, as a delete the popup let the user undo
+    /// happens a little later. True if it was deleted.
+    pub fn delete_if_unchanged(&self, id: i64, last_copied: i64) -> Result<bool> {
+        let removed =
+            self.conn.execute("DELETE FROM items WHERE id = ?1 AND last_copied = ?2", params![id, last_copied])?;
+        if removed > 0 {
+            self.after_delete()?;
+        }
+        Ok(removed > 0)
+    }
+
+    fn after_delete(&self) -> Result<()> {
         release_free_space(&self.conn, 0)?;
         // As in `clear`: drop the log's copy of the item, and let the file shrink.
         self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
@@ -983,6 +999,32 @@ mod tests {
         assert_eq!(texts(&history), ["b"]);
         assert_eq!(history.clear(true).unwrap(), 1);
         assert!(texts(&history).is_empty());
+    }
+
+    #[test]
+    fn delete_if_unchanged_spares_an_item_copied_again() {
+        let mut history = History::open_in_memory().unwrap();
+        let a = history.add(&text("a"), None, 10).unwrap();
+        let b = history.add(&text("b"), None, 10).unwrap();
+        let last_copied = |history: &History, id: i64| {
+            history
+                .items(SortOrder::LastCopied, PinPosition::Top)
+                .unwrap()
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap()
+                .last_copied
+        };
+        let a_copied = last_copied(&history, a);
+        let b_copied = last_copied(&history, b);
+
+        // Copied again after the delete was asked for.
+        history.touch(a).unwrap();
+        assert!(!history.delete_if_unchanged(a, a_copied).unwrap());
+        assert!(history.delete_if_unchanged(b, b_copied).unwrap());
+        assert_eq!(texts(&history), ["a"]);
+        // Already gone.
+        assert!(!history.delete_if_unchanged(b, b_copied).unwrap());
     }
 
     fn temp_db(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {

@@ -41,6 +41,8 @@ const INITIAL_ROWS: usize = 20;
 /// for modifier keys to be released, see [`Popup::paste_after_release`].
 const RELEASE_POLL: std::time::Duration = std::time::Duration::from_millis(10);
 const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// Seconds a deleted item can be brought back, see [`Popup::delete_selected`].
+const UNDO_SECONDS: u32 = 5;
 
 /// Opens the popup. If it's already open, the shortcut was pressed again,
 /// see [`Popup::shortcut_pressed`].
@@ -61,8 +63,17 @@ pub fn shortcut_again(app: &adw::Application) -> bool {
     }
 }
 
+/// An item hidden from the list until its delete is committed or undone.
+struct PendingDelete {
+    id: i64,
+    /// When it was last copied as it was deleted; copied again since, it's kept.
+    last_copied: i64,
+    toast: adw::Toast,
+}
+
 pub struct Popup {
     window: adw::ApplicationWindow,
+    toasts: adw::ToastOverlay,
     search: gtk::SearchEntry,
     banner: adw::Banner,
     stack: gtk::Stack,
@@ -124,6 +135,8 @@ pub struct Popup {
     /// Matches past the first `INITIAL_ROWS`, listed once the first frame is drawn.
     deferred_rows: RefCell<Vec<glib::BoxedAnyObject>>,
     first_frame_drawn: Cell<bool>,
+    /// The last deleted item, while it can still be brought back.
+    pending_delete: RefCell<Option<PendingDelete>>,
 }
 
 impl Popup {
@@ -311,6 +324,8 @@ impl Popup {
         columns.append(&content);
         columns.append(&preview.separator);
         columns.append(&preview.pane);
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&columns));
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
@@ -318,13 +333,14 @@ impl Popup {
             .default_width(POPUP_WIDTH)
             .default_height(POPUP_HEIGHT)
             .resizable(false)
-            .content(&columns)
+            .content(&toasts)
             .build();
         search.set_key_capture_widget(Some(&window));
         window.set_widget_name(WINDOW_NAME);
 
         Self {
             window,
+            toasts,
             search,
             banner,
             stack,
@@ -367,6 +383,7 @@ impl Popup {
             ),
             deferred_rows: RefCell::default(),
             first_frame_drawn: Cell::new(false),
+            pending_delete: RefCell::default(),
         }
     }
 
@@ -470,6 +487,18 @@ impl Popup {
                         }
                     ));
                 }
+            }
+        ));
+
+        // Also when the popup is closed by other means than `close`.
+        self.window.connect_close_request(glib::clone!(
+            #[weak(rename_to = popup)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_| {
+                popup.commit_delete();
+                glib::Propagation::Proceed
             }
         ));
 
@@ -584,6 +613,14 @@ impl Popup {
             gdk::Key::comma if mods == Mod::CONTROL_MASK => self.open_preferences(None),
             gdk::Key::q | gdk::Key::Q if mods == Mod::CONTROL_MASK => self.quit(),
             gdk::Key::space if mods == Mod::CONTROL_MASK => self.toggle_preview(),
+            // With text in the search field, Ctrl+Z undoes typing there.
+            gdk::Key::z | gdk::Key::Z
+                if mods == Mod::CONTROL_MASK
+                    && self.search.text().is_empty()
+                    && self.pending_delete.borrow().is_some() =>
+            {
+                self.undo_delete()
+            }
             _ if mods == Mod::CONTROL_MASK => {
                 let Some(c) = key.to_lower().to_unicode() else {
                     return glib::Propagation::Proceed;
@@ -608,10 +645,25 @@ impl Popup {
     /// listed, so a copy arriving meanwhile doesn't change what Enter picks.
     fn reload(&self) {
         let selected = self.item_at(self.selection.selected(), |item| item.id);
-        let items = self.history.items(self.config.sort_by, self.config.pin_to).unwrap_or_else(|err| {
+        let mut items = self.history.items(self.config.sort_by, self.config.pin_to).unwrap_or_else(|err| {
             eprintln!("laccy: cannot read history: {err}");
             Vec::new()
         });
+        let pending = self.pending_delete.borrow().as_ref().map(|pending| (pending.id, pending.last_copied));
+        if let Some((id, last_copied)) = pending {
+            match items.iter().position(|item| item.id == id) {
+                // Copied again meanwhile: it stays, so the delete is dropped.
+                Some(index) if items[index].last_copied != last_copied => {
+                    if let Some(pending) = self.pending_delete.take() {
+                        pending.toast.dismiss();
+                    }
+                }
+                Some(index) => {
+                    items.remove(index);
+                }
+                None => {}
+            }
+        }
         *self.haystacks.borrow_mut() = items.iter().map(|item| haystack(item, self.config.search_mode)).collect();
         *self.objects.borrow_mut() = items.into_iter().map(glib::BoxedAnyObject::new).collect();
         self.apply_filter();
@@ -1026,18 +1078,67 @@ impl Popup {
         self.reload();
     }
 
-    fn delete_selected(&self) {
+    /// Hides the selected item and offers to bring it back. It's deleted
+    /// once the offer times out, another item is deleted or the popup
+    /// closes; if laccy stops before then, the item is kept.
+    fn delete_selected(self: &Rc<Self>) {
         let position = self.selection.selected();
-        let Some(id) = self.item_at(position, |item| item.id) else {
+        let Some((id, last_copied)) = self.item_at(position, |item| (item.id, item.last_copied)) else {
             return;
         };
-        if let Err(err) = self.history.delete(id) {
-            eprintln!("laccy: cannot delete item: {err}");
-            return;
-        }
+        self.commit_delete();
+        let toast = adw::Toast::builder().title("Item deleted").button_label("_Undo").timeout(UNDO_SECONDS).build();
+        toast.connect_button_clicked(glib::clone!(
+            #[weak(rename_to = popup)]
+            self,
+            move |_| popup.undo_delete()
+        ));
+        // Also when a newer toast replaces it, after its delete was committed.
+        toast.connect_dismissed(glib::clone!(
+            #[weak(rename_to = popup)]
+            self,
+            move |toast| {
+                let current = popup.pending_delete.borrow().as_ref().is_some_and(|pending| pending.toast == *toast);
+                // Not through `commit_delete`, which would dismiss it again.
+                if let Some(pending) = current.then(|| popup.pending_delete.take()).flatten() {
+                    popup.delete_now(&pending);
+                }
+            }
+        ));
+        self.pending_delete.replace(Some(PendingDelete { id, last_copied, toast: toast.clone() }));
+        self.toasts.add_toast(toast);
         self.reload();
         if let Some(last) = self.store.n_items().checked_sub(1) {
             self.select(position.min(last));
+        }
+    }
+
+    /// Deletes the item hidden by [`Popup::delete_selected`], unless it was
+    /// copied again meanwhile.
+    fn commit_delete(&self) {
+        let Some(pending) = self.pending_delete.take() else {
+            return;
+        };
+        pending.toast.dismiss();
+        self.delete_now(&pending);
+    }
+
+    fn delete_now(&self, pending: &PendingDelete) {
+        if let Err(err) = self.history.delete_if_unchanged(pending.id, pending.last_copied) {
+            eprintln!("laccy: cannot delete item: {err}");
+        }
+    }
+
+    /// Lists the item hidden by [`Popup::delete_selected`] again, selected.
+    fn undo_delete(&self) {
+        let Some(pending) = self.pending_delete.take() else {
+            return;
+        };
+        pending.toast.dismiss();
+        self.reload();
+        if let Some(position) = (0..self.store.n_items()).find(|&p| self.item_at(p, |item| item.id) == Some(pending.id))
+        {
+            self.select(position);
         }
     }
 
@@ -1152,6 +1253,7 @@ impl Popup {
     }
 
     fn close(&self) {
+        self.commit_delete();
         if !self.closing.replace(true) {
             for source in
                 [self.preview_timeout.take(), self.preview_update.take(), self.fit_update.take()].into_iter().flatten()

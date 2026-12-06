@@ -266,7 +266,7 @@ Laccy's history).
 | Ctrl+B, Ctrl+D, … | Pick a pinned item by the key shown on its row |
 | Alt+P | Pin or unpin (pinned items stay at the top, or the bottom if you choose) |
 | Alt+E | Edit a pinned item's name, key and text |
-| Alt+Delete | Delete the item |
+| Alt+Delete | Delete the item (Undo or Ctrl+Z brings it back for a few seconds) |
 | Ctrl+Space | Show or hide the preview |
 | Ctrl+Shift+Delete | Clear unpinned history |
 | Ctrl+Alt+Shift+Delete | Clear all history, including pinned items |
